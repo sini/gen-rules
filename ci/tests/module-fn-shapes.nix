@@ -43,7 +43,7 @@ let
     o:
     let
       cnf0 = {
-        entityKinds = null;
+        nodeKinds = null;
         keySemantics.nixos.category = "class";
         inherit (m.w) moduleArgs;
         aspectModules = [ (R.lambdasMount "lambdas") ];

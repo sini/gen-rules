@@ -157,7 +157,7 @@ in
             lambdas = f.config.lambdas;
             inherit (f) cnf;
             declared = D;
-            entityKinds = [ "thimble" ];
+            nodeKinds = [ "thimble" ];
           };
         in
         (door {

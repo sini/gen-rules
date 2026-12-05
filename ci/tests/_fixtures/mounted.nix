@@ -37,7 +37,7 @@ let
     }:
     let
       cnf0 = {
-        entityKinds = if closed then D else null;
+        nodeKinds = if closed then D else null;
         inherit keySemantics;
         inherit (w) moduleArgs;
         aspectModules = [ (R.lambdasMount "lambdas") ] ++ extra;

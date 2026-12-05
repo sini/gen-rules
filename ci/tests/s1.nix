@@ -335,7 +335,7 @@ in
           mod:
           let
             cnf0 = {
-              entityKinds = null;
+              nodeKinds = null;
               inherit keySemantics;
               inherit (w) moduleArgs;
               aspectModules = [ (R.lambdasMount "lambdas") ];
@@ -612,13 +612,13 @@ in
                   options.fired = merge.mkOption { type = merge.types.raw; };
                   config.fired = map (
                     (aspects.mkGuardVocab {
-                      entityKinds = null;
+                      nodeKinds = null;
                       inherit keySemantics;
                       inherit (w) moduleArgs;
                       ref = R.mkApply {
                         inherit (config) lambdas;
                         cnf = {
-                          entityKinds = null;
+                          nodeKinds = null;
                           inherit keySemantics;
                           inherit (w) moduleArgs;
                           aspectModules = [ (R.lambdasMount "lambdas") ];

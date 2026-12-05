@@ -58,7 +58,7 @@ let
       f = s1.framework { modules = [ { config.aspects.main.includes = [ out ]; } ]; };
       o = f.fire { thimble = "x"; } (builtins.head (s1.guardsIn f.r.config.aspects.main));
       cnf0 = {
-        entityKinds = null;
+        nodeKinds = null;
         keySemantics.nixos.category = "class";
         inherit (s1.w) moduleArgs;
         aspectModules = [ (R.lambdasMount "lambdas") ];
@@ -256,7 +256,7 @@ in
     test-the-aspect-mount-needs-config-among-the-module-arguments = {
       expr = builtins.deepSeq (R.defunctionalize {
         cnf = {
-          entityKinds = null;
+          nodeKinds = null;
           keySemantics.nixos.category = "class";
           moduleArgs.pkgs = true;
           aspectModules = [ (R.lambdasMount "lambdas") ];
@@ -273,7 +273,7 @@ in
     test-a-loader-over-aspect-positions-without-the-mount-is-refused-by-name = {
       expr = builtins.deepSeq (R.defunctionalize {
         cnf = {
-          entityKinds = null;
+          nodeKinds = null;
           keySemantics.nixos.category = "class";
           inherit (w) moduleArgs;
         };
@@ -287,7 +287,7 @@ in
     test-a-second-mount-is-refused-by-name = {
       expr = builtins.deepSeq (R.defunctionalize {
         cnf = {
-          entityKinds = null;
+          nodeKinds = null;
           keySemantics.nixos.category = "class";
           inherit (w) moduleArgs;
           aspectModules = [
@@ -319,7 +319,7 @@ in
     test-a-schema-without-the-mount-refuses-the-registered-closure-at-its-position =
       let
         cnf0 = {
-          entityKinds = null;
+          nodeKinds = null;
           keySemantics.nixos.category = "class";
           inherit (w) moduleArgs;
           aspectModules = [ (R.lambdasMount "lambdas") ];

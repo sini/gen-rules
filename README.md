@@ -36,7 +36,7 @@ nowhere (`ci/tests/purity.nix`).
 | declare the registration table           | `lambdas`, an option the framework mounts at `lambdasPath`                                        |
 | mount the table inside each aspect       | `lambdasMount name`, a module the framework puts in `cnf.aspectModules`                           |
 | enumerate every registration (a read)    | `registrations lambdas`, the ids once each; forces every aspect, so never the door's path         |
-| build the door                           | `mkApply { lambdas; cnf; declared ? null; entityKinds ? null; }`                                  |
+| build the door                           | `mkApply { lambdas; cnf; declared ? null; nodeKinds ? null; }`                                    |
 | write a conditional edge                 | `conditionalEdge { head; when; unless; relata; label ? null; }`                                   |
 | write an abnormality                     | `abnormality { head; when; relata; }`                                                             |
 

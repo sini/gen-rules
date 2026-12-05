@@ -102,7 +102,7 @@ let
     cfg:
     let
       cnf = {
-        entityKinds = null;
+        nodeKinds = null;
         keySemantics.nixos.category = "class";
         inherit (m.w) moduleArgs;
         aspectModules = [ (genRules.lambdasMount "lambdas") ];

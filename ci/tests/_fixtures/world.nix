@@ -33,7 +33,7 @@ let
     aspect = true;
   };
   cnfOf = d: {
-    entityKinds = d;
+    nodeKinds = d;
     keySemantics.nixos.category = "class";
     inherit moduleArgs;
     aspectModules = [ (R.lambdasMount "lambdas") ];

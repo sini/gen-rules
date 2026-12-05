@@ -77,7 +77,7 @@ let
       lambdas,
       cnf,
       declared ? null,
-      entityKinds ? null,
+      nodeKinds ? null,
     }:
     let
       # What the closure receives (0cmbt R4/R8, moved here from gen-aspects' context door). A formals
@@ -100,7 +100,7 @@ let
           let
             d = if declared == null then context else intersectAttrs (genAttrs declared (_: null)) context;
           in
-          ok (if entityKinds == null then d else intersectAttrs (genAttrs entityKinds (_: null)) d)
+          ok (if nodeKinds == null then d else intersectAttrs (genAttrs nodeKinds (_: null)) d)
         else
           ok { };
 
