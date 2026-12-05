@@ -298,11 +298,11 @@
         "gen-schema": "gen-schema"
       },
       "locked": {
-        "lastModified": 1796479858,
-        "narHash": "sha256-qpK7UeCqnw6c6sDcQf6OeOgtdg4b+YKNDiucTl2fr3k=",
+        "lastModified": 1796503441,
+        "narHash": "sha256-6uUiwe3NtpLnIYdALqUqGGc1Uw7l3Y1hfjLBIHd8aQ4=",
         "owner": "sini",
         "repo": "gen-aspects",
-        "rev": "f23d60d815787292284c10ad45c75cdd259d76b9",
+        "rev": "55ac9f95f839cc42861a1fe536411cb7bf61dbab",
         "type": "github"
       },
       "original": {
