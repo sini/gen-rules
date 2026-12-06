@@ -3,7 +3,9 @@
 # THREE CHANNELS, ONE PRECEDENCE, AND NONE OF THEM IS A PROBE. A named formal per dependency wins;
 # the `inputs` bag is next, tested by attrset membership so a supplied-but-throwing value throws as
 # ITSELF rather than falling back; the default is resolved from `./flake.lock`, read as local data.
-# There is NO `...`: an argument this root does not declare is a loud error, not a silent drop.
+# An argument this root does not declare is refused by name through the shared check
+# (`prelude.checkOptions`), catchably and before any dependency is forced: loud, never a silent drop.
+# The accepted set is the root's own formals (`functionArgs entry`), so it cannot drift from them.
 #
 # THE PIN SOURCE IS THE ROOT `flake.lock`, NOT `ci/flake.lock` (ADR-0037 as amended 2026-09-15): a
 # library's dependency graph and its test/oracle graph are SEPARATE.
@@ -59,94 +61,102 @@ let
       else
         throw "gen-rules: a locked node of type `${toString (locked.type or null)}` with attributes ${toString (builtins.attrNames locked)} has no fixed-output form here; refusing rather than falling back to fetchTree";
   };
-in
-{
-  inputs ? { },
-  src ? segs: fetch.locked lock.nodes.${fetch.node segs}.locked,
-  # Arity dispatch, because a dependency's root is a function at a shim'd library and a bare value
-  # at a leaf, and neither `import p` nor `import p { }` is total over both.
-  dep ?
-    segs:
-    let
-      v = import (src segs);
-    in
-    if builtins.isFunction v then v { } else v,
-  # `wire` is the one channel that carries the formal-to-path map and the resolver OUT: a cell
-  # injecting `dep = segs: segs` alongside `wire = args: args` reads both with nothing fetched.
-  wire ?
+  accepted = builtins.attrNames (builtins.functionArgs entry);
+  entry =
     {
-      deps,
-      fetch,
-      lock,
-    }:
-    import ./lib deps,
-  # gen-prelude and gen-scope are not inputs of this root; they are gen-program's, reached through
-  # its lock node, so gen-program, gen-merge and gen-aspects below are applied to one of each.
-  prelude ?
-    inputs.gen-prelude or (dep [
-      "gen-program"
-      "gen-prelude"
-    ]),
-  scope ?
-    inputs.gen-scope or (dep [
-      "gen-program"
-      "gen-scope"
-    ]),
-  algebra ? inputs.gen-algebra or (dep [ "gen-algebra" ]),
-  identity ? inputs.gen-identity or (dep [ "gen-identity" ]),
-  # ★ A DEPENDENCY BUILT ON THE SUBSTRATE TAKES IT FROM ITS SIBLING FORMALS. `dep` would apply each
-  # of these three to its OWN locked substrate and put a second gen-prelude, gen-scope, gen-algebra
-  # or gen-merge instance in one evaluation; a formal's default may name a sibling formal, so each
-  # default applies the member's root to THIS root's values instead. gen-program's root is
-  # unapplied and takes all four; gen-merge and gen-aspects resolve their remaining inputs
-  # (gen-types, gen-memo, gen-schema) from their own locks.
-  merge ? inputs.gen-merge or (import (src [ "gen-merge" ]) { inherit prelude scope; }),
-  program ?
-    inputs.gen-program or (import (src [ "gen-program" ]) {
-      inherit
-        prelude
-        scope
-        algebra
-        identity
-        ;
-    }),
-  aspects ?
-    inputs.gen-aspects or (import (src [ "gen-aspects" ]) {
-      inherit
-        prelude
-        merge
-        identity
-        algebra
-        ;
-    }),
-}:
-# THE BODY IS EAGER: `forced` reaches every wired dependency's root VALUE (WHNF, never a member), so a
-# default that cannot resolve is loud AT THE BOUNDARY rather than wherever a consumer first reaches
-# an attribute.
-let
-  all = {
-    inherit
-      prelude
-      scope
-      algebra
-      identity
-      merge
-      program
-      aspects
-      ;
-  };
-  deps = {
-    inherit
-      algebra
-      identity
-      aspects
-      program
-      merge
-      prelude
-      ;
-  };
-  forced = builtins.deepSeq (builtins.mapAttrs (_: builtins.typeOf) all) null;
+      inputs ? { },
+      src ? segs: fetch.locked lock.nodes.${fetch.node segs}.locked,
+      # Arity dispatch, because a dependency's root is a function at a shim'd library and a bare value
+      # at a leaf, and neither `import p` nor `import p { }` is total over both.
+      dep ?
+        segs:
+        let
+          v = import (src segs);
+        in
+        if builtins.isFunction v then v { } else v,
+      # `wire` is the one channel that carries the formal-to-path map and the resolver OUT: a cell
+      # injecting `dep = segs: segs` alongside `wire = args: args` reads both with nothing fetched.
+      wire ?
+        {
+          deps,
+          fetch,
+          lock,
+        }:
+        import ./lib deps,
+      # gen-prelude and gen-scope are not inputs of this root; they are gen-program's, reached through
+      # its lock node, so gen-program, gen-merge and gen-aspects below are applied to one of each.
+      prelude ?
+        inputs.gen-prelude or (dep [
+          "gen-program"
+          "gen-prelude"
+        ]),
+      scope ?
+        inputs.gen-scope or (dep [
+          "gen-program"
+          "gen-scope"
+        ]),
+      algebra ? inputs.gen-algebra or (dep [ "gen-algebra" ]),
+      identity ? inputs.gen-identity or (dep [ "gen-identity" ]),
+      # ★ A DEPENDENCY BUILT ON THE SUBSTRATE TAKES IT FROM ITS SIBLING FORMALS. `dep` would apply each
+      # of these three to its OWN locked substrate and put a second gen-prelude, gen-scope, gen-algebra
+      # or gen-merge instance in one evaluation; a formal's default may name a sibling formal, so each
+      # default applies the member's root to THIS root's values instead. gen-program's root is
+      # unapplied and takes all four; gen-merge and gen-aspects resolve their remaining inputs
+      # (gen-types, gen-memo, gen-schema) from their own locks.
+      merge ? inputs.gen-merge or (import (src [ "gen-merge" ]) { inherit prelude scope; }),
+      program ?
+        inputs.gen-program or (import (src [ "gen-program" ]) {
+          inherit
+            prelude
+            scope
+            algebra
+            identity
+            ;
+        }),
+      aspects ?
+        inputs.gen-aspects or (import (src [ "gen-aspects" ]) {
+          inherit
+            prelude
+            merge
+            identity
+            algebra
+            ;
+        }),
+      ...
+    }@args:
+    # THE CHECK RUNS FIRST, with this root's own resolved `prelude`, so an unknown argument is refused
+    # before `forced` resolves or fetches any other dependency.
+    builtins.seq (prelude.checkOptions "gen-rules" accepted args) (
+      # THE BODY IS EAGER: `forced` reaches every wired dependency's root VALUE (WHNF, never a member), so a
+      # default that cannot resolve is loud AT THE BOUNDARY rather than wherever a consumer first reaches
+      # an attribute.
+      let
+        all = {
+          inherit
+            prelude
+            scope
+            algebra
+            identity
+            merge
+            program
+            aspects
+            ;
+        };
+        deps = {
+          inherit
+            algebra
+            identity
+            aspects
+            program
+            merge
+            prelude
+            ;
+        };
+        forced = builtins.deepSeq (builtins.mapAttrs (_: builtins.typeOf) all) null;
+      in
+      builtins.seq forced (wire {
+        inherit deps fetch lock;
+      })
+    );
 in
-builtins.seq forced (wire {
-  inherit deps fetch lock;
-})
+entry

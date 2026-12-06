@@ -10,10 +10,18 @@
 # formals `merge`, `program`, `aspects` bypass `dep` (`import (src [ … ]) { … }`, so that one
 # evaluation holds one instance of each), so `dep` cannot stop them; they are supplied as stubs, and
 # the application fetches nothing.
-{ ... }:
+#
+# ★★ THE ROOT CHECKS ITS ARGUMENTS WITH ITS OWN `prelude` (`prelude.checkOptions`, unconditionally), so
+# the seam cannot leave prelude's path as a bare list: `dep` answers a real prelude for prelude's own
+# path, carrying that path as `__segs`, and every other path stays the path itself.
+{ genPrelude, genRules, ... }:
 let
+  preludeSegs = [
+    "gen-program"
+    "gen-prelude"
+  ];
   pathArgs = {
-    dep = segs: segs;
+    dep = segs: if segs == preludeSegs then genPrelude // { __segs = segs; } else segs;
     wire = args: args;
     merge = "stub";
     program = "stub";
@@ -79,8 +87,41 @@ let
   };
   refusesFetch =
     locked: !(builtins.tryEval (builtins.deepSeq (seam.fetch.locked locked) true)).success;
+  # dj7nj: the root and the `defunctionalize` door, each given one unknown field.
+  rootPlanted = import ../.. {
+    prelude = genPrelude;
+    src = _: throw "dj7nj-r3: a dependency was resolved before the check";
+    bogus = 1;
+  };
+  d5Planted = genRules.defunctionalize {
+    cnf = {
+      nodeKinds = null;
+      keySemantics.nixos.category = "class";
+      moduleArgs.pkgs = true;
+    };
+    key = "c3:0";
+    lambdasPath = [ "lambdas" ];
+    lambdaPath = [ "lambdas" ];
+  } { x = 1; };
+  caught = v: !(builtins.tryEval (builtins.deepSeq v true)).success;
 in
 {
+  # The seam still reads prelude's path from the formal-to-path map, through the injected `__segs`.
+  flake.tests.entry.test-the-seam-still-reads-preludes-path = {
+    expr = seam.deps.prelude.__segs;
+    expected = preludeSegs;
+  };
+
+  # dj7nj R3 and C3: an unknown argument at the root and at `defunctionalize` is refused catchably.
+  flake.tests.entry.test-an-unknown-root-argument-is-caught = {
+    expr = caught rootPlanted;
+    expected = true;
+  };
+  flake.tests.entry.test-an-unknown-option-on-defunctionalize-is-caught = {
+    expr = caught d5Planted;
+    expected = true;
+  };
+
   # ★★★ C1: `src` TAKES THE FIXED-OUTPUT RULE, AND `builtins.fetchTree` IS GONE FROM `default.nix`.
   # Upstream Nix's `fetchTree` of a locked `github` node looks its revision up in the git tarball
   # cache per process even when the store path is valid; `fetchTarball` keyed on the node's `narHash`

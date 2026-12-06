@@ -6,6 +6,7 @@
   T,
   aspects,
   merge,
+  prelude,
   walk,
 }:
 let
@@ -104,7 +105,22 @@ let
     else
       W.leaf v;
 
-  defunctionalize =
+  # A closed mixed door (R5): a missing required field and an unknown one are both refused by name,
+  # catchably, through the shared check. The lowering below is its body, unchanged.
+  defunctionalize = prelude.door {
+    name = "gen-rules.defunctionalize";
+    required = [
+      "cnf"
+      "key"
+      "lambdasPath"
+    ];
+    optional = [
+      "declared"
+      "aspectPaths"
+      "rulePaths"
+    ];
+  } lower;
+  lower =
     {
       cnf,
       declared ? null,

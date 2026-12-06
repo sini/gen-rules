@@ -82,9 +82,60 @@ let
     merge = genMerge;
     prelude = genPrelude;
   };
+  # dj7nj U3: the closed door's full record, and the root applied with nothing it may fetch.
+  d5Full = {
+    cnf = {
+      nodeKinds = null;
+      keySemantics.nixos.category = "class";
+      moduleArgs.pkgs = true;
+    };
+    key = "c2:0";
+    lambdasPath = [ "lambdas" ];
+  };
+  d5Required = [
+    "cnf"
+    "key"
+    "lambdasPath"
+  ];
+  rootPlanted = import ../default.nix {
+    prelude = genPrelude;
+    src = _: throw "dj7nj-r2: a dependency was resolved before the check";
+    bogus = 1;
+  };
 in
 {
   flake.testsError = {
+    # dj7nj C2: `lambdaPath` planted beside `lambdasPath` is refused by name through the shared check.
+    test-an-unknown-option-on-defunctionalize-is-refused-by-name = {
+      expr = R.defunctionalize (d5Full // { lambdaPath = [ "lambdas" ]; }) { x = 1; };
+      expectedError.msg = exactly (
+        genPrelude.refusals.unknownOption "gen-rules.defunctionalize" (
+          d5Required
+          ++ [
+            "declared"
+            "aspectPaths"
+            "rulePaths"
+          ]
+        ) "lambdaPath"
+      );
+    };
+    # dj7nj C4: a missing required field is refused by name, before the options check.
+    test-a-missing-field-on-defunctionalize-is-refused-by-name = {
+      expr = R.defunctionalize (removeAttrs d5Full [ "cnf" ]) { x = 1; };
+      expectedError.msg = exactly (
+        genPrelude.refusals.missingField "gen-rules.defunctionalize" d5Required "cnf"
+      );
+    };
+    # dj7nj R2: an unknown root argument is refused by name before `forced` resolves anything, so the
+    # throwing `src` is never reached.
+    test-an-unknown-root-argument-is-refused-by-name-before-any-dependency = {
+      expr = builtins.deepSeq rootPlanted true;
+      expectedError.msg = exactly (
+        genPrelude.refusals.unknownOption "gen-rules" (builtins.attrNames (
+          builtins.functionArgs (import ../default.nix)
+        )) "bogus"
+      );
+    };
     # den-hoag-15wnx n4f: `main.sub = mkIf false { … }` beside a closure leaves `sub` with no definition.
     # The fired carrier keeps the key and refuses it by name where it is read, with the message its T4
     # twin (a plain sibling, no carrier) gives. RED (gen-merge's nested discharge reverted): `S` served.
