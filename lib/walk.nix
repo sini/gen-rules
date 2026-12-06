@@ -192,8 +192,9 @@ let
       # functions and plain definitions, each `includes` element the home of its tables (den-hoag-cgobz,
       # den-hoag-3849t). Its own table is empty, since its door nodes are load-time records the root
       # holds, and a plain definition's raw remainder holds no typed position, so it is never entered.
-      isCarrier = v: isAttrs v && (v.__guard or false) && v ? fragments;
-      isNode = v: isCarrier v || (isAttrs v && !(v.__guard or false) && v ? ${t});
+      # A guard leaf is told by gen-aspects' published accessor, never by reading its marker key (R12 rule V).
+      isCarrier = v: aspects.isGuardLeaf v && v ? fragments;
+      isNode = v: isCarrier v || (isAttrs v && !(aspects.isGuardLeaf v) && v ? ${t});
       nested = k: k != t && k != "includes" && aspects.keyCategory cnf k == null;
       nodeView = v: nodeViewOf (if isCarrier v then carrierAspect v else v);
       # The coerced fragments' position trees, united (den-hoag-3849t): an aspect with an empty table
@@ -458,7 +459,7 @@ let
             }
           else
             leaf v
-        else if isAttrs v && ((v.__guard or false) || v ? __bodyTerm) then
+        else if aspects.isGuardLeaf v || (isAttrs v && v ? __bodyTerm) then
           leaf v
         else if isAttrs v && v ? _type then
           wrapperAt pos v aspectAt
