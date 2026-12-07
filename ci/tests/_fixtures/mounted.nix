@@ -1,4 +1,4 @@
-# The S1 arm (a) framework (den-hoag-lwbb1): gen-rules' `lambdas` mounted inside gen-aspects' aspect
+# The S1 arm (a) framework: gen-rules' `lambdas` mounted inside gen-aspects' aspect
 # submodule by `lambdasMount` in `cnf.aspectModules`, the one cnf handed to the schema, the loader and the
 # door. Shared by `../s1.nix` and `../../tests-error.nix`.
 {

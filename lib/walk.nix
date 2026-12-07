@@ -40,11 +40,11 @@ let
       }) ns
     );
 
-  # The closure's pattern under 0cmbt R4/R8, read exactly as gen-aspects' context door reads it today
+  # The closure's pattern, read exactly as gen-aspects' context door reads it today
   # (`require-wrapped-closure.nix` `requireContextOf`, which retires to here: design Section 3, rework
   # note). `functionArgs` is `{ }` for `x:`, `{ ... }:` and `{ }:` alike, so the shape is read by
-  # gen-prelude's `patternOf`, which holds gen's one `builtins.toXML` reading (den-hoag-a48xt arm (a),
-  # owner-ruled; option (c), not taken, is documented beside it in gen-prelude, den-hoag-t5hli). This
+  # gen-prelude's `patternOf`, which holds gen's one `builtins.toXML` reading (owner-ruled;
+  # option (c), not taken, is documented beside it in gen-prelude). This
   # record is walk's own policy over that reading: four kinds, `unreadable` for what no rule admits.
   patternOf =
     f:
@@ -189,27 +189,27 @@ let
     cnf: t: c:
     let
       # A guard carrier is a node through its coerced fragment: the typed positions of its module
-      # functions and plain definitions, each `includes` element the home of its tables (den-hoag-cgobz,
-      # den-hoag-3849t). Its own table is empty, since its door nodes are load-time records the root
+      # functions and plain definitions, each `includes` element the home of its tables.
+      # Its own table is empty, since its door nodes are load-time records the root
       # holds, and a plain definition's raw remainder holds no typed position, so it is never entered.
       # A guard leaf is told by gen-aspects' published accessor, never by reading its marker key (R12 rule V).
       isCarrier = v: aspects.isGuardLeaf v && v ? fragments;
       isNode = v: isCarrier v || (isAttrs v && !(aspects.isGuardLeaf v) && v ? ${t});
       nested = k: k != t && k != "includes" && aspects.keyCategory cnf k == null;
       nodeView = v: nodeViewOf (if isCarrier v then carrierAspect v else v);
-      # The coerced fragments' position trees, united (den-hoag-3849t): an aspect with an empty table
+      # The coerced fragments' position trees, united: an aspect with an empty table
       # at every position, `includes` concatenated, a nested key's trees united one level down.
       # A nested position is a definition when its priority is not the default, `{ _type = "override"; content; }`,
       # or when none of its definitions survives discharge, the identity `mkIf false { }` (gen-merge
-      # `partialAttrsOf`, den-hoag-fjdnf); its positions are its content's. A position's declared `includes` is
+      # `partialAttrsOf`); its positions are its content's. A position's declared `includes` is
       # likewise a definition under its priority, or its declared default at `mkOptionDefault` (gen-merge
-      # `partialSubmodule`, den-hoag-5ov3p), read through to its elements; the `mkIf false` identity reads as
+      # `partialSubmodule`), read through to its elements; the `mkIf false` identity reads as
       # none. Read bare, the abort is uncatchable (`expected a list but found a set`):
       # ci/tests/module-fn-beside-closure.nix's h1, h3, h5 and k1 cells. The view is a load-time one and
       # over-approximates: a typed element whose priority loses to the fired content is still registered,
       # while the served value is T4's. Whether a fired content beats a priority is a fire-time fact. For a
       # closure guard that is the merge-marker spec's F4(b), "Accepted WITH the ruling: the declared
-      # opaque-pre-discharge limit"; for a record guard, 3849t v2 [gate v1 P2], "A load-time choice must hold
+      # opaque-pre-discharge limit"; for a record guard, the guard-carrier ruling, "A load-time choice must hold
       # for every fired content".
       carrierAspect = v: positionsAspect (map (f: f.body) (filter (f: f.coerced or false) v.fragments));
       positionsAspect =
@@ -637,12 +637,12 @@ let
       # `{ C }: { <class>.imports = [ <f with C applied, M kept> ]; }` (gate v2 G3): a door node in
       # `includes`. The class value is aspect content whatever formals remain, so a coordinate-only f
       # (M empty, not a module function of `cnf.moduleArgs` [gate v1 Q7]) lifts as any other does. A
-      # class-key `mkIf` the closure was written under wraps the class value (`l.wrap`, den-hoag-crk5e).
+      # class-key `mkIf` the closure was written under wraps the class value (`l.wrap`).
       liftOf =
         k: l:
         let
           margs = removeAttrs l.pattern.formals l.coords;
-          # a closed pattern is handed exactly its formals (den-hoag-t5hli arm (a)); an open one the
+          # a closed pattern is handed exactly its formals; an open one the
           # module system's arguments, as gen-merge hands any module function
           give = args: if l.pattern.closed then builtins.intersectAttrs l.pattern.formals args else args;
         in

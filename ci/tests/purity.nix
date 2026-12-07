@@ -86,8 +86,8 @@ in
       expected = true;
     };
 
-    # gen's one `builtins.toXML` reading is gen-prelude's `patternOf` (den-hoag-a48xt arm (a)); this
-    # library reads the pattern through it and calls `toXML` nowhere (den-hoag-gtwxg gate C4).
+    # gen's one `builtins.toXML` reading is gen-prelude's `patternOf`; this
+    # library reads the pattern through it and calls `toXML` nowhere.
     test-the-library-calls-no-toxml = {
       expr = xmlCalls (map (s: s // { text = stripComments s.text; }) libSources);
       expected = 0;

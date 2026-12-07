@@ -37,7 +37,7 @@ let
     description = "registered lambdas: registration identifier -> { fn; codomain; }";
   };
 
-  # `site` is the closure's declaration identity under 0cmbt §1's key rule: the module's key, then the
+  # `site` is the closure's declaration identity under the declaration key rule: the module's key, then the
   # position (aspect path, key, list index, fragment). A context-free string (unifying §2.8 domain);
   # string context is discarded because the identifier names a declaration and builds nothing.
   siteOf =
@@ -62,7 +62,7 @@ let
       throw "gen-rules.defunctionalize: ${r.left.code}: ${r.left.witness.message}";
 
   # An inline import with neither a path nor a `key` is keyed by its parent's key and its index,
-  # `<parent>` + "#imports." + `<i>` (0cmbt §1's positional rule). The separator is spelled by its code
+  # `<parent>` + "#imports." + `<i>` (the positional rule). The separator is spelled by its code
   # point so that no `#` stands inside a string literal, which the purity scan's comment strip relies on.
   anonImport = builtins.fromJSON ''"\u0023imports."'';
 
@@ -303,7 +303,7 @@ let
           }
         else if W.isCallable m && (W.patternOf m).kind != "unreadable" then
           # A top-level module function: wrapped, never applied here; the wrapper keeps its formals,
-          # so gen-merge applies it by them (precondition unit 0, den-hoag-...-u6lf8).
+          # so gen-merge applies it by them (precondition unit 0).
           {
             __functionArgs = (W.patternOf m).formals;
             __functor = _: args: lowerModule at k (m args);

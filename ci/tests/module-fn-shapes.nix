@@ -1,11 +1,11 @@
-# Module-function shapes at the door (den-hoag-zm0gu, den-hoag-d13lv). Two constructions:
+# Module-function shapes at the door. Two constructions:
 #
-#   zm0gu  a closure's OUTPUT that is (or holds) a module function is applied by the module system,
+#   (a)    a closure's OUTPUT that is (or holds) a module function is applied by the module system,
 #          under arguments the door never holds: a closure in its result can be neither registered
 #          nor scoped, so it is refused by name when applied, and a result holding none is served.
-#   d13lv  a class-key closure over coordinates only (`nixos = { bobbin, ... }: …`) lifts to a module
+#   (b)    a class-key closure over coordinates only (`nixos = { bobbin, ... }: …`) lifts to a module
 #          the door admits, and fires as its module-argument control does.
-#   iy9qh  every callable shape `patternOf` calls liftable lifts and fires, at the loader and in a door's
+#   (c)    every callable shape `patternOf` calls liftable lifts and fires, at the loader and in a door's
 #          output: a closed pattern is handed exactly its formals, an open one the module system's
 #          arguments; a functor is read by its `__functionArgs` or its `__functor`'s lambda, as
 #          nixpkgs' `lib.functionArgs` reads it.
@@ -85,7 +85,7 @@ let
           [ v ];
     in
     map m.out (builtins.filter (x: builtins.isAttrs x && x ? nixos) (flat (o.includes or [ ])));
-  # iy9qh: the class-key shapes, each with the marker it delivers when served
+  # (c): the class-key shapes, each with the marker it delivers when served
   shapes = {
     closed = { bobbin }: { marker = "cl-${bobbin}"; };
     closedMa = { bobbin, pkgs }: { marker = "cm-${bobbin}-${pkgs}"; };
@@ -106,7 +106,7 @@ let
     functorClosed.__functor = _: { bobbin }: { marker = "fc-${bobbin}"; };
     # an open functor over a positional lambda is handed every module argument (7 names: gen-merge's
     # base set `config`, `options`, `prefix`, `specialArgs`, `_class` and `_prefix`, as nixpkgs'
-    # doCollect injects them (den-hoag-61r97, den-hoag-specialargs-module-arg-b01wy), plus the coordinate)
+    # doCollect injects them, plus the coordinate)
     functorVar = {
       __functionArgs.bobbin = false;
       __functor = _: args: {
@@ -128,9 +128,9 @@ let
     functor = "fn-b-P";
     functorBare = "fb-b";
     functorClosed = "fc-b";
-    # den-hoag-61r97: gen-merge injects `_class` and `_prefix` into every module's argument set, as
+    # gen-merge injects `_class` and `_prefix` into every module's argument set, as
     # nixpkgs does, so an open pattern sees them; this engine is built with no `lib`, so none appears.
-    # den-hoag-specialargs-module-arg-b01wy: and `specialArgs`, the set the evaluation was called with.
+    # It injects `specialArgs` too, the set the evaluation was called with.
     functorVar = "fv-b-7";
     at = "_class,_prefix,bobbin,config,options,prefix,specialArgs";
   };
@@ -140,20 +140,20 @@ let
 in
 {
   flake.tests.module-fn-shapes = {
-    # zm0gu, N1's shape: the class value is never delivered without its `has bobbin` guard.
+    # (a), N1's shape: the class value is never delivered without its `has bobbin` guard.
     test-a-module-function-output-writing-a-class-closure-is-refused = {
       expr = down (fired ({ thimble, ... }: modfn));
       expected = "refused";
     };
 
-    # zm0gu, the same mechanism one level down: a module function at an aspect position of an attrset
+    # (a), the same mechanism one level down: a module function at an aspect position of an attrset
     # output.
     test-a-module-function-nested-in-an-attrset-output-is-refused = {
       expr = down (fired ({ thimble, ... }: { includes = [ modfn ]; }));
       expected = "refused";
     };
 
-    # zm0gu control: a module-function output whose result holds no closure is served unchanged.
+    # (a) control: a module-function output whose result holds no closure is served unchanged.
     test-a-module-function-output-holding-no-closure-is-served = {
       expr = down (
         fired (
@@ -170,7 +170,7 @@ in
       };
     };
 
-    # zm0gu control: the check is lazy and positional, so a served class value that reads `config`
+    # (a) control: the check is lazy and positional, so a served class value that reads `config`
     # while the merge folds the module's declarations still reads its value.
     test-a-module-function-output-reading-config-at-a-class-key-is-served = {
       expr = down (
@@ -188,7 +188,7 @@ in
       };
     };
 
-    # zm0gu control at the nested position: a module function in an attrset output whose result holds
+    # (a) control at the nested position: a module function in an attrset output whose result holds
     # no closure is served.
     test-a-module-function-nested-in-an-attrset-output-holding-no-closure-is-served = {
       expr = down (
@@ -212,7 +212,7 @@ in
       };
     };
 
-    # d13lv: a coordinate-only class closure fires, at the aspect and inside a module function, as its
+    # (b): a coordinate-only class closure fires, at the aspect and inside a module function, as its
     # module-argument control does.
     test-a-coordinate-only-class-closure-lifts-and-fires = {
       expr = {
@@ -227,7 +227,7 @@ in
       };
     };
 
-    # iy9qh R3: a functor-form top-level module is served, as gen-merge and nixpkgs serve it.
+    # (c): a functor-form top-level module is served, as gen-merge and nixpkgs serve it.
     test-a-functor-form-top-level-module-is-served = {
       expr = {
         functor = topLevel {
@@ -244,7 +244,7 @@ in
       };
     };
 
-    # iy9qh R3: a functor whose `__functor` yields no lambda is not wrapped; the module system refuses it,
+    # (c): a functor whose `__functor` yields no lambda is not wrapped; the module system refuses it,
     # catchably.
     test-a-malformed-functor-top-level-module-is-refused = {
       expr = attempt (topLevel {
@@ -253,7 +253,7 @@ in
       expected = "refused";
     };
   }
-  # iy9qh R1, R2: each shape lifts and fires at the loader and in a door's output.
+  # (c): each shape lifts and fires at the loader and in a door's output.
   // builtins.listToAttrs (
     builtins.concatMap (n: [
       {

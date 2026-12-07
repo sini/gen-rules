@@ -80,7 +80,7 @@ let
       nodeKinds ? null,
     }:
     let
-      # What the closure receives (0cmbt R4/R8, moved here from gen-aspects' context door). A formals
+      # What the closure receives (moved here from gen-aspects' context door). A formals
       # pattern is narrowed to its formals; an open pattern gets D, narrowed to E where E is declared
       # (unifying §2.8, UP3); `{ }:` gets `{ }`.
       received =

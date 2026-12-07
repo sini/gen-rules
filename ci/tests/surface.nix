@@ -17,7 +17,7 @@
       ];
     };
     # P3 row 20: `mkApply`'s field is `nodeKinds`. Its formals are native and closed, so the old
-    # name passed today aborts uncatchably (den-hoag-dj7nj); its absence is read from the formals.
+    # name passed today aborts uncatchably; its absence is read from the formals.
     test-mkapply-field-is-nodekinds-and-the-old-name-is-absent = {
       expr = {
         old = builtins.functionArgs genRules.mkApply ? entityKinds;

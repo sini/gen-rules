@@ -35,7 +35,7 @@ let
     in
     map (f.fire context) (s1.guardsIn f.r.config.aspects.main);
   firstLine = msg: "^" + genPrelude.escapeRegex msg;
-  # den-hoag-3849t: a closure `x` makes `main` a carrier; `plainThrow`'s include condition throws
+  # A closure `x` makes `main` a carrier; `plainThrow`'s include condition throws
   g5X = {
     key = "x";
     config.aspects.main = { thimble, ... }: { description = "G-${thimble}"; };
@@ -51,7 +51,7 @@ let
     ];
   };
   # A closure's output fired at a context without `bobbin`, then applied downstream as an aspect
-  # definition (den-hoag-zm0gu).
+  # definition.
   s1Down =
     out:
     let
@@ -82,7 +82,7 @@ let
     merge = genMerge;
     prelude = genPrelude;
   };
-  # dj7nj U3: the closed door's full record, and the root applied with nothing it may fetch.
+  # The closed door's full record, and the root applied with nothing it may fetch.
   d5Full = {
     cnf = {
       nodeKinds = null;
@@ -105,7 +105,7 @@ let
 in
 {
   flake.testsError = {
-    # dj7nj C2: `lambdaPath` planted beside `lambdasPath` is refused by name through the shared check.
+    # `lambdaPath` planted beside `lambdasPath` is refused by name through the shared check.
     test-an-unknown-option-on-defunctionalize-is-refused-by-name = {
       expr = R.defunctionalize (d5Full // { lambdaPath = [ "lambdas" ]; }) { x = 1; };
       expectedError.msg = exactly (
@@ -119,14 +119,14 @@ in
         ) "lambdaPath"
       );
     };
-    # dj7nj C4: a missing required field is refused by name, before the options check.
+    # A missing required field is refused by name, before the options check.
     test-a-missing-field-on-defunctionalize-is-refused-by-name = {
       expr = R.defunctionalize (removeAttrs d5Full [ "cnf" ]) { x = 1; };
       expectedError.msg = exactly (
         genPrelude.refusals.missingField "gen-rules.defunctionalize" d5Required "cnf"
       );
     };
-    # dj7nj R2: an unknown root argument is refused by name before `forced` resolves anything, so the
+    # An unknown root argument is refused by name before `forced` resolves anything, so the
     # throwing `src` is never reached.
     test-an-unknown-root-argument-is-refused-by-name-before-any-dependency = {
       expr = builtins.deepSeq rootPlanted true;
@@ -136,7 +136,7 @@ in
         )) "bogus"
       );
     };
-    # den-hoag-15wnx n4f: `main.sub = mkIf false { … }` beside a closure leaves `sub` with no definition.
+    # `main.sub = mkIf false { … }` beside a closure leaves `sub` with no definition.
     # The fired carrier keeps the key and refuses it by name where it is read, with the message its T4
     # twin (a plain sibling, no carrier) gives. RED (gen-merge's nested discharge reverted): `S` served.
     test-n4f-a-false-conditional-at-a-nested-key-is-refused-where-read = {
@@ -254,7 +254,7 @@ in
     };
 
     # The same record naming its own key: the mark is a well-formedness check, not provenance (anyone
-    # can write it, den-hoag-uw098), so the mount admits it, and the enumerator, uniting the records
+    # can write it), so the mount admits it, and the enumerator, uniting the records
     # under one id by the door's `==`, refuses the differing pair by name.
     test-a-differing-record-naming-its-key-is-refused-by-the-enumerator = {
       expr =
@@ -426,7 +426,7 @@ in
         + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: absent-coordinate: {\"name\":\"bobbin\"}";
     };
 
-    # den-hoag-zm0gu: a closure in the result of a module function a closure returned.
+    # A closure in the result of a module function a closure returned.
     test-a-closure-in-a-module-function-output-is-refused-by-name = {
       expr = builtins.deepSeq (s1Down (
         { thimble, ... }: { config, ... }: { nixos = { bobbin, pkgs, ... }: { }; }
@@ -434,7 +434,7 @@ in
       expectedError.msg = exactly "gen-rules.mkApply: guard-codomain: the closure registered under ${zmId} returned a module function whose result holds a closure at [\"nixos\"]; the door cannot register it, because it exists only under the module system's arguments. Write the closure in an attrset output, where it becomes a nested door node, or as a guard term.";
     };
 
-    # den-hoag-zm0gu: the includes form, which gen-aspects refused with a hint naming the framework's
+    # The includes form, which gen-aspects refused with a hint naming the framework's
     # surface the closure was already written through.
     test-an-include-closure-in-a-module-function-output-is-refused-by-name = {
       expr = builtins.deepSeq (s1Down (
@@ -443,7 +443,7 @@ in
       expectedError.msg = exactly "gen-rules.mkApply: guard-codomain: the closure registered under ${zmId} returned a module function whose result holds a closure at [\"includes\",0]; the door cannot register it, because it exists only under the module system's arguments. Write the closure in an attrset output, where it becomes a nested door node, or as a guard term.";
     };
 
-    # den-hoag-zm0gu: the same refusal for a module function at an aspect position of an attrset output,
+    # The same refusal for a module function at an aspect position of an attrset output,
     # named at the closure's own position.
     test-a-closure-in-a-nested-module-function-output-is-refused-by-name = {
       expr = builtins.deepSeq (s1Down (
@@ -455,7 +455,7 @@ in
       expectedError.msg = exactly "gen-rules.mkApply: guard-codomain: the closure registered under ${zmId} returned a module function whose result holds a closure at [\"includes\",0,\"nixos\"]; the door cannot register it, because it exists only under the module system's arguments. Write the closure in an attrset output, where it becomes a nested door node, or as a guard term.";
     };
 
-    # den-hoag-zm0gu: a functor-form module function returned by a closure meets the attrset output's
+    # A functor-form module function returned by a closure meets the attrset output's
     # check, never a silent drop.
     test-a-functor-module-function-output-is-refused-by-name = {
       expr = builtins.deepSeq (s1Down (
@@ -470,7 +470,7 @@ in
         + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: guard-codomain: the closure's output holds a `__functor` record at an aspect position (design open item 9: the framework's vocabulary) at []";
     };
 
-    # den-hoag-3849t (G5, re-seeded to T4's value): a plain sibling's include is typed in the carrier's
+    # A plain sibling's include is typed in the carrier's
     # one evaluation, so firing the module function's closure forces its condition where T4 forces it.
     # It was `T-x` while the plain definition was held raw.
     test-g5-a-plain-sibling-include-condition-is-forced-as-t4-forces-it = {
@@ -489,7 +489,7 @@ in
       expectedError.msg = exactly "plain condition forced";
     };
 
-    # den-hoag-3849t: graph facts read a carrier's plain include as a typed list, so its throwing
+    # Graph facts read a carrier's plain include as a typed list, so its throwing
     # condition throws catchably, as T4's does. RED: the property marker read as a list aborted
     # uncatchably (`expected a list but found a set`).
     test-graph-facts-over-a-plain-include-condition-throws-catchably = {
@@ -506,7 +506,7 @@ in
       expectedError.msg = exactly "plain condition forced";
     };
 
-    # iy9qh R3: a top-level functor whose `__functor` yields no lambda is left unwrapped, and the module
+    # A top-level functor whose `__functor` yields no lambda is left unwrapped, and the module
     # system refuses it for that attribute. The message is gen-merge's, so the cell pins the attribute it
     # names, not its wording; `module-fn-shapes` holds the value-plane cell that it refuses catchably.
     test-a-malformed-functor-top-level-module-is-refused-at-its-functor = {
@@ -519,10 +519,10 @@ in
       expectedError.msg = ".*__functor.*";
     };
 
-    # den-hoag-crk5e: the lift moves a class-key closure into `includes`; an override or order property
+    # The lift moves a class-key closure into `includes`; an override or order property
     # would rank it there against other definitions, so it is refused by name, the wrapper's `_type` named.
   }
-  # den-hoag-iy9qh R4: a functor whose pattern cannot be read (its `__functor` yields no lambda, or its
+  # A functor whose pattern cannot be read (its `__functor` yields no lambda, or its
   # `__functionArgs` is not a map to Booleans) is refused by name at a class key, at the loader (its
   # class value and its includes forced, trap 371befb3) and in a door's output, never an uncatchable abort.
   // builtins.listToAttrs (
@@ -608,7 +608,7 @@ in
         }
       ]
   )
-  # den-hoag-p5k3k (crk5e P-3): the same closure in a door's output is refused by the guard codomain, at
+  # The same closure in a door's output is refused by the guard codomain, at
   # its position in the output.
   // builtins.listToAttrs (
     map

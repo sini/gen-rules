@@ -87,7 +87,7 @@ let
   };
   refusesFetch =
     locked: !(builtins.tryEval (builtins.deepSeq (seam.fetch.locked locked) true)).success;
-  # dj7nj: the root and the `defunctionalize` door, each given one unknown field.
+  # The root and the `defunctionalize` door, each given one unknown field.
   rootPlanted = import ../.. {
     prelude = genPrelude;
     src = _: throw "dj7nj-r3: a dependency was resolved before the check";
@@ -112,7 +112,7 @@ in
     expected = preludeSegs;
   };
 
-  # dj7nj R3 and C3: an unknown argument at the root and at `defunctionalize` is refused catchably.
+  # An unknown argument at the root and at `defunctionalize` is refused catchably.
   flake.tests.entry.test-an-unknown-root-argument-is-caught = {
     expr = caught rootPlanted;
     expected = true;

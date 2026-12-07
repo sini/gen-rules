@@ -1,4 +1,4 @@
-# den-hoag-crk5e: a closure under one of the module system's property wrappers is lowered exactly as the
+# A closure under one of the module system's property wrappers is lowered exactly as the
 # same closure unwrapped, at every position the one lowering walks (design Section 3 (b): "It passes
 # through the module system's property wrappers … and lowers their contents, never their conditions").
 # The wrapper class is gen-merge's own: the four `_type`s `priority.nix` constructs (`if`, `merge`,
@@ -74,7 +74,7 @@ let
         ]).config.c;
     in
     if c == null then "none" else classMarker c;
-  # den-hoag-p5k3k: the door's output read element by element through every wrapper on the way to its
+  # The door's output read element by element through every wrapper on the way to its
   # `includes` (the lift's own `mkMerge` included): a lifted node that fired reads its class marker, an
   # aspect its description, a node the door did not reach "unreached"
   doorLift =
@@ -377,7 +377,7 @@ in
         };
     };
 
-    # den-hoag-crk5e gate C1: the lift adds no strictness (design Section 3 (b)). A class-key condition
+    # The lift adds no strictness (design Section 3 (b)). A class-key condition
     # rides on the class value inside the lifted node, never on its `includes` entry, so neither reading
     # the aspect's `includes` (this lift's own surface) nor reading the root table (the S1 (a) union,
     # which reads every aspect's `includes`) forces it.
@@ -399,7 +399,7 @@ in
         };
       };
 
-    # den-hoag-p5k3k: a class-key closure in the door's output is lifted into a nested door node, which
+    # A class-key closure in the door's output is lifted into a nested door node, which
     # gen-aspects fires at the scope position the door keyed it by: the address the node stands at in
     # the lowered output, after the aspect's own `includes` elements, and inside the lift's `mkMerge`
     # beside a wrapped `includes` (whose own nested closures stand at `contents` 0 there).

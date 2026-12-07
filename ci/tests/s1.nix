@@ -1,4 +1,4 @@
-# S1, ruled arm (a) (den-hoag-lwbb1, sitting den-hoag-rwuqw, 2026-10-05): a closure inside the result of a
+# S1, ruled arm (a) (2026-10-05): a closure inside the result of a
 # module function written at an aspect position (`main = { config, ... }: { … }`) registers when the
 # module system applies the function, because the framework mounts gen-rules' `lambdas` inside
 # gen-aspects' aspect submodule (`lambdasMount` in `cnf.aspectModules`), the one cnf the loader and the
@@ -9,7 +9,7 @@
 #   s1a  a closure at `includes` inside the module function: served, as its control is.
 #   s1c  a closure over a coordinate at a CLASS KEY inside the module function: lifted with its `has`
 #        guard, the same condition as its control. Fired with a module-argument formal, it delivers;
-#        a coordinate-only one fires too (`module-fn-shapes.nix`, den-hoag-d13lv).
+#        a coordinate-only one fires too (`module-fn-shapes.nix`).
 #   s1e  the same with a body reading the coordinate: at a context without it, the door node does not
 #        fire under a declared set and the door refuses by name under the open world; never gen-merge.
 #
@@ -413,7 +413,7 @@ in
           };
       };
 
-    # Design Section 3 (b), "it adds no strictness" (den-hoag-1wdng): firing one aspect's door node
+    # Design Section 3 (b), "it adds no strictness": firing one aspect's door node
     # reads that aspect's table along the closure's own position, never another aspect's `includes`.
     # A throwing condition on `main`'s include is not forced by firing `side`, whether `side`'s
     # closure was met at load or in a module function's result; reading `main` itself does force it

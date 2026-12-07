@@ -1,5 +1,5 @@
 # The R4/R8 pattern reader, `lib/walk.nix` `patternOf`: walk's four kinds over gen-prelude's
-# `patternOf` (den-hoag-gtwxg U2b). The reader is internal, so the cells import its unit file rather
+# `patternOf`. The reader is internal, so the cells import its unit file rather
 # than adding an export for ci (ADR-0037).
 {
   genAlgebra,
@@ -20,7 +20,7 @@ in
 {
   flake.tests.pattern = {
     # A functor over a primop that publishes formals is read by those formals, closed: the formals
-    # arm is tested before a primop maps to `unreadable` (den-hoag-gtwxg gate C5).
+    # arm is tested before a primop maps to `unreadable`.
     test-functor-over-a-primop-with-formals-is-closed = {
       expr = walk.patternOf {
         __functor = self: builtins.map;
@@ -38,9 +38,9 @@ in
         reads = [ "a" ];
       };
     };
-    # gen-prelude reads a pattern past any length of `@`-name (den-hoag-590wt), so an empty set
+    # gen-prelude reads a pattern past any length of `@`-name, so an empty set
     # pattern whose 1100-character name pushes its head past prelude's prefix is read `empty`, as
-    # walk's private regexes read it before the migration (den-hoag-gtwxg U2b).
+    # walk's private regexes read it before the migration.
     test-a-long-at-name-over-an-empty-set-is-empty = {
       expr = walk.patternOf (
         import (

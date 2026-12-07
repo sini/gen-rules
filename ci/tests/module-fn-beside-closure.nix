@@ -1,4 +1,4 @@
-# S1 beside a closure (den-hoag-cgobz): a module function `y` written at the same aspect key as a
+# S1 beside a closure: a module function `y` written at the same aspect key as a
 # context closure `x`. gen-rules lowers `x` into a door node, a guard record, so `main` is a guard
 # carrier; gen-aspects applies `y` once, in the one evaluation, in its own `includes` element (the T4
 # home, as beside a plain definition), and the carrier holds that element in a `coerced` fragment.
@@ -137,7 +137,7 @@ let
     (declared addr)
     "T-x"
   ];
-  # den-hoag-3849t: every description reached from `main`, firing each door node met at an aspect
+  # Every description reached from `main`, firing each door node met at an aspect
   # position, an `includes` element or a nested key; a raw function there is "<raw-function>"
   render =
     f: v:
@@ -215,7 +215,7 @@ let
     registrations = 2;
     served = t4 addr;
   };
-  # den-hoag-dmdou: `other` is a carrier (`x` and a module function), and `main` carries it by value
+  # `other` is a carrier (`x` and a module function), and `main` carries it by value
   yAt = at: {
     key = "y-${at}";
     config.aspects.${at} = { config, ... }: {
@@ -389,7 +389,7 @@ in
       };
     };
 
-    # G7 (the 1wdng class): `y`'s include is conditioned on firing `main`'s own closure `x` through
+    # G7: `y`'s include is conditioned on firing `main`'s own closure `x` through
     # the root table and the door, in the same evaluation
     test-g7-condition-firing-the-carriers-own-closure-is-served = {
       expr = {
@@ -424,7 +424,7 @@ in
       };
     };
 
-    # den-hoag-3849t. A module function at an aspect position of a plain definition beside `x` is
+    # A module function at an aspect position of a plain definition beside `x` is
     # applied where F4(b)'s coercion puts it: in an `includes` element, a nested key's function coerced
     # into that key's `includes`. RED (gen-rules 0b13703, gen-aspects 36b3879): registrations 1 and the
     # raw function served.
@@ -613,7 +613,7 @@ in
 
     # K1: a nested value under a property (`mkIf`, `mkMerge`, `mkForce`, `mkOrder`) is projected through,
     # its wrapper kept, so the typed child discharges it as T4 would; an override keeps its priority to the
-    # carrier's discharge (den-hoag-fjdnf). RED: registrations 1, raw function.
+    # carrier's discharge. RED: registrations 1, raw function.
     test-k1-a-module-function-under-a-property-at-a-nested-key-is-applied = {
       expr = {
         mkIf = regsServed (besideX {
@@ -649,7 +649,7 @@ in
           0
         ]);
         # the `mkMerge`'s raw member (`description = "S"`) is discharged and served at `sub`, as the module
-        # system serves it (den-hoag-15wnx); before, the marker was carried as data and `S` was not reached
+        # system serves it; before, the marker was carried as data and `S` was not reached
         mkMerge =
           appliedRow (atZ [
             "sub"
@@ -671,7 +671,7 @@ in
               "T-x"
             ];
           };
-        # the override keeps its priority to the discharge (den-hoag-fjdnf), so its typed element is served
+        # the override keeps its priority to the discharge, so its typed element is served
         mkForce = appliedRow (atZ [
           "sub"
           "content"
@@ -687,7 +687,7 @@ in
       };
     };
 
-    # den-hoag-15wnx: a property over raw content at a nested key of a plain definition is discharged
+    # A property over raw content at a nested key of a plain definition is discharged
     # by the carrier's content law, beside the fired record's own nested content, as T4 discharges it.
     # n4f (`mkIf false`, nothing beside it) is ci/tests-error.nix; n4m is K1's `mkMerge` arm.
     # n10f: `mkIf false` beside the fired `sub` drops `S` (RED: `S` served)
@@ -748,8 +748,8 @@ in
       };
     };
 
-    # n9: `mkForce` over a plain definition's typed top `includes` beats the fired record's `includes`
-    # (den-hoag-5ov3p): the carrier's typed child is a `partialSubmodule`, so its declared `includes` keeps
+    # n9: `mkForce` over a plain definition's typed top `includes` beats the fired record's `includes`:
+    # the carrier's typed child is a `partialSubmodule`, so its declared `includes` keeps
     # the priority that selected it to the content law (RED: `X-x` served beside `Q`, the override ignored)
     test-n9-an-override-over-a-typed-includes-beats-the-fired-includes = {
       expr =
@@ -825,7 +825,7 @@ in
       };
     };
 
-    # den-hoag-dmdou. A carrier carried by value is served where it is placed. RED (gen-rules 0b13703,
+    # A carrier carried by value is served where it is placed. RED (gen-rules 0b13703,
     # gen-aspects 36b3879): every row aborted uncatchably, `attribute 'condition' missing`.
     # D1: as an include element
     test-d1-a-carrier-included-by-value-is-served = {
