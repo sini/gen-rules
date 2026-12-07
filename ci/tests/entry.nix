@@ -90,7 +90,7 @@ let
   # The root and the `defunctionalize` door, each given one unknown field.
   rootPlanted = import ../.. {
     prelude = genPrelude;
-    src = _: throw "dj7nj-r3: a dependency was resolved before the check";
+    src = _: throw "entry rootPlanted: a dependency was resolved before the check";
     bogus = 1;
   };
   d5Planted = genRules.defunctionalize {

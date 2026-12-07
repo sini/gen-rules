@@ -99,7 +99,7 @@ let
   ];
   rootPlanted = import ../default.nix {
     prelude = genPrelude;
-    src = _: throw "dj7nj-r2: a dependency was resolved before the check";
+    src = _: throw "tests-error rootPlanted: a dependency was resolved before the check";
     bogus = 1;
   };
 in
