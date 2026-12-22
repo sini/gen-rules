@@ -104,9 +104,7 @@ let
     };
     functorBare.__functor = _: { bobbin, ... }: { marker = "fb-${bobbin}"; };
     functorClosed.__functor = _: { bobbin }: { marker = "fc-${bobbin}"; };
-    # an open functor over a positional lambda is handed every module argument (7 names: gen-merge's
-    # base set `config`, `options`, `prefix`, `specialArgs`, `_class` and `_prefix`, as nixpkgs'
-    # doCollect injects them, plus the coordinate)
+    # The open functor sees five base arguments and the bobbin coordinate.
     functorVar = {
       __functionArgs.bobbin = false;
       __functor = _: args: {
@@ -131,8 +129,8 @@ let
     # gen-merge injects `_class` and `_prefix` into every module's argument set, as
     # nixpkgs does, so an open pattern sees them; this engine is built with no `lib`, so none appears.
     # It injects `specialArgs` too, the set the evaluation was called with.
-    functorVar = "fv-b-7";
-    at = "_class,_prefix,bobbin,config,options,prefix,specialArgs";
+    functorVar = "fv-b-6";
+    at = "_class,_prefix,bobbin,config,options,specialArgs";
   };
   # a top-level module in functor form, which the loader wraps by its functor-aware formals
   body = { config, ... }: { config.aspects.main.description = "fm"; };
