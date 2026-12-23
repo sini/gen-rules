@@ -601,15 +601,30 @@ let
       classLeafAt =
         pos: v:
         let
-          fnLike = isCallable v && !(isModuleFn v);
+          # Classified by the coordinates its pattern reads, before `isModuleFn` (G3/Q7 as amended,
+          # den-hoag-6v77n): a nixpkgs-compatible module system looks every formal up in `_module.args`,
+          # so a function reading a declared coordinate is a closure even when it also names a module
+          # argument. A required formal outside `cnf.moduleArgs` is a coordinate; a defaulted one only
+          # when a declared set names it, else it is the target's module argument with a default.
           p = patternOf v;
-          coords = filter (n: !(moduleArgs ? ${n})) p.required;
+          required = filter (n: !(moduleArgs ? ${n})) p.required;
+          coords =
+            if p.kind == "formals" then
+              required
+              ++ filter (
+                n: p.formals.${n} && !(moduleArgs ? ${n}) && mode.declared != null && elem n mode.declared
+              ) (attrNames p.formals)
+            else
+              [ ];
+          fnLike = isCallable v && (coords != [ ] || !(isModuleFn v));
           liftable =
             fnLike
             && p.kind == "formals"
             && coords != [ ]
-            && (mode.declared == null || all (n: elem n mode.declared) coords);
-          refused = fnLike && !liftable;
+            && (mode.declared == null || all (n: elem n mode.declared) required);
+          # no coordinate read: a class module, its arguments the class's module system's
+          moduleFn = fnLike && (p.kind == "open" || (p.kind == "formals" && coords == [ ]));
+          refused = fnLike && !liftable && !moduleFn;
           why = "a function at a class key that is neither a module function of `cnf.moduleArgs` nor a closure over declared coordinates";
         in
         {
@@ -653,7 +668,8 @@ let
         k: l:
         let
           margs = removeAttrs l.pattern.formals l.coords;
-          coordsOf = ctx: genAttrs l.coords (n: ctx.${n});
+          # the coordinates the context holds: a defaulted one absent there takes its default
+          coordsOf = ctx: builtins.intersectAttrs (genAttrs l.coords (_: null)) ctx;
           # a closed pattern is handed exactly its formals; an open one the
           # module system's arguments, as gen-merge hands any module function
           give = args: if l.pattern.closed then builtins.intersectAttrs l.pattern.formals args else args;
@@ -668,7 +684,7 @@ let
               // margs;
         in
         {
-          __functionArgs = genAttrs l.coords (_: false);
+          __functionArgs = genAttrs l.coords (n: l.pattern.formals.${n});
           __functor = _: ctx: {
             ${k} = l.wrap (
               if forwards == { } then

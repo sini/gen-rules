@@ -42,8 +42,13 @@ nowhere (`ci/tests/purity.nix`).
 
 **The lowering** is lazy and structure-preserving. At an aspect position, a context closure becomes a
 door node `guard <cond> (ref r)`, where `<cond>` is `has` over the required formals, or `always` for an
-open pattern. At a class key, a closure over declared coordinates is lifted into `includes`, while a
-module function is the module slot and is carried unchanged. The lifted node stands first in
+open pattern. At a class key, a function is classified by the coordinates its pattern reads: its
+required formals outside `cnf.moduleArgs`, and its defaulted ones outside them that the declared set
+names. A function reading coordinates is a closure and is lifted into `includes`; its condition is
+`has` over the required ones, and a defaulted one the context lacks takes its default. A function
+reading none (an open pattern, `_:`, or formals that are all module arguments or undeclared
+defaulted ones) is a class module: the module slot, carried unchanged, and its arguments are the class
+module system's, so an open pattern is never handed a coordinate. The lifted node stands first in
 `includes`, at the aspect's own position, ahead of the aspect's own elements, as the static class
 value it replaces would be delivered; so in an aspect that carries a lift, its own unnamed include
 elements are keyed one index later per lift (their key is their declaration address), and no other
@@ -100,6 +105,10 @@ abnormality defeats.
   …). The lift moves the definition into `includes`, so no placement keeps the rank it was written
   with; it is refused by name. A closure under `mkIf` or `mkMerge`, at that key or at any other position
   the lowering walks, is lowered as the same closure unwrapped (`ci/tests/wrapped.nix`).
+- **It does not read a defaulted formal as a coordinate unless a declared set names it.** Under
+  `declared = null` a class-key `{ config, foo ? "d", ... }:` is a class module, and the target's
+  `_module.args.foo` is the value it reads; `{ host ? null, ... }:` there is looked up by the module
+  system, which refuses an argument it does not define (`ci/tests/class-key-coordinates.nix`).
 - **It does not lower `__functor` aspects.** That form is the framework's vocabulary. A closure that
   returns one is refused by name.
 - **It runs no head analysis.** The refusal for an over-approximated door rule (`null` binds or
