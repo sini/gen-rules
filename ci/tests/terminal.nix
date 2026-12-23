@@ -696,56 +696,48 @@ in
       ];
     };
 
-    # A planned row answers only a call that matches it on everything the root reads: the received
-    # sources and the received context. A call at a planned row's sources but another context is computed
-    # at its own context, the root firing and the terminal alike, as on the door with no plan.
-    test-terminal-planned-row-answers-only-its-own-context = {
+    # A planned firing forces no more of its context than the unplanned door: a formal the closure names
+    # but never reads is never forced, so a poisoned unread coordinate fires on both arms. Rows are keyed
+    # by received sources alone, under the framework's obligation that equal sources carry equal context.
+    test-terminal-planned-firing-leaves-an-unread-formal-unforced = {
       expr = bothArms (
         planned:
         let
+          ctx = {
+            thimble = "x";
+            spool = throw "UNREAD-CONTEXT";
+          };
           c = mk {
             inherit planned;
-            at = [ "x" ];
+            at = [ ];
+            extraRows = [
+              {
+                context = ctx;
+                sources.thimble = src "x";
+              }
+            ];
             rules.p =
-              { thimble, ... }:
+              { thimble, spool, ... }:
               [
                 (realize {
-                  name = thimble;
+                  name = "n";
                   instantiate = _: thimble;
                 })
               ];
           };
-          x = c.at "x" "x";
-          call =
-            id: extra:
-            c.door (
-              {
-                inherit id;
-                context.thimble = "y";
-                sources.thimble = src "x";
-              }
-              // extra
-            );
-          read = r: if r ? left then { refused = r.left.code; } else r.right.output;
+          fired = c.fireRow {
+            context = ctx;
+            sources.thimble = src "x";
+          };
+          t = builtins.tryEval (
+            builtins.deepSeq (map (d: d.target.name) fired) (map (d: d.target.name) fired)
+          );
         in
-        {
-          root =
-            let
-              r = read (call c.cfg.rules.p.body.id { });
-            in
-            if r ? refused then r else map (d: d.target.name) r;
-          terminal = read (call x.d.target.instantiate.id { args = noArgs; });
-        }
+        if t.success then t.value else "threw"
       );
       expected = [
-        {
-          root = [ "y" ];
-          terminal = "y";
-        }
-        {
-          root = [ "y" ];
-          terminal = "y";
-        }
+        [ "n" ]
+        [ "n" ]
       ];
     };
 
