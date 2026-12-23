@@ -36,7 +36,8 @@ nowhere (`ci/tests/purity.nix`).
 | declare the registration table           | `lambdas`, an option the framework mounts at `lambdasPath`                                        |
 | mount the table inside each aspect       | `lambdasMount name`, a module the framework puts in `cnf.aspectModules`                           |
 | enumerate every registration (a read)    | `registrations lambdas`, the ids once each; forces every aspect, so never the door's path         |
-| build the door                           | `mkApply { lambdas; cnf; declared ? null; nodeKinds ? null; }`                                    |
+| build the door                           | `mkApply { lambdas; cnf; declared ? null; nodeKinds ? null; plan ? null; }`                       |
+| read a contract's terminal slots         | `terminalSlots contract`, the validated, deduplicated and sorted `terminals`, or a refusal        |
 | write a conditional edge                 | `conditionalEdge { head; when; unless; relata; label ? null; }`                                   |
 | write an abnormality                     | `abnormality { head; when; relata; }`                                                             |
 
@@ -44,8 +45,9 @@ nowhere (`ci/tests/purity.nix`).
 door node `guard <cond> (ref r)`, where `<cond>` is `has` over the required formals, or `always` for an
 open pattern. At a class key, a closure over declared coordinates is lifted into `includes`, while a
 module function is the module slot and is carried unchanged. At a rule position, a closure becomes a
-door rule carrying its declared contract (`emits`, `binds`, `suppresses`). Nothing is applied: a
-top-level module function is wrapped by its formals and applied later by gen-merge.
+door rule carrying its declared contract (`emits`, `binds`, `suppresses`, and optionally
+`terminals`). Nothing is applied: a top-level module function is wrapped by its formals and applied
+later by gen-merge.
 
 **The door** returns `{ right = { output; scope; }; }` or a refusal value
 `{ left = { code; witness; }; }`. It never throws. These are the refusal codes:
@@ -59,10 +61,43 @@ top-level module function is wrapped by its formals and applied later by gen-mer
 | `guard-codomain`             | a guard closure's output holds a function outside a class key or an aspect position          |
 | `rule-codomain`              | a rule closure's output is not a list of declarations gen-program's rows know                |
 | `codomain-breach`            | a fired declaration falls outside the declared `emits`/`binds`/`suppresses`                  |
+| `source-identity-malformed`  | a nested id would be minted from a received source outside refId's `<kind>:<sha256 hex>`     |
 
 A `null` contract field is the over-approximation and admits every name of that field. A closure
 found inside an output becomes a nested door node, and its identifier records the outer closure and
 the sources of the coordinates it received.
+
+**Terminal slots.** A rule contract's `terminals = [ { ctor; at; } ]` declares callback positions
+in its fired declarations: for each declaration of constructor `ctor` that has a value at path `at`,
+the door puts a nested id at that path and the callback stays in the door. The terminal that
+realises the declaration calls `door { id; context; sources; args; }`, and the door applies the
+callback to `args` the way Nix applies a function: an `a@{ x, ... }` or `args:` callback sees every
+argument, and a closed pattern sees the arguments it names. The rule door's coordinate narrowing
+does not apply here. Where Nix would abort the application, the door refuses by name instead:
+
+| code                         | when                                                                             |
+| ---------------------------- | -------------------------------------------------------------------------------- |
+| `required-coordinate-absent` | the callback requires an argument `args` does not hold                           |
+| `terminal-args-unexpected`   | a closed pattern, or `{ }:`, is given an argument it does not name               |
+| `terminal-args-absent`       | a slot id is applied without `args`                                              |
+| `terminal-not-callable`      | the declared slot holds something other than a function                          |
+| `not-a-terminal-slot`        | `args` is given with an id that names no declared slot                           |
+| `terminal-slot-malformed`    | a slot is not `{ ctor; at; }` with a known ctor and a non-empty path of names    |
+| `terminal-slots-malformed`   | `terminals` is not a list                                                        |
+| `terminal-slots-overlap`     | two slots of one ctor overlap by prefix, so one would replace the other's parent |
+
+Slot presence is decided lazily, path by path. An absent path is left as written, and neither a
+poisoned intermediate nor the callback is forced at the firing. **The declared positions are the
+contract.** The rest of a fired declaration is carried as written, opaque and unforced. The door
+neither lowers nor applies a function at an undeclared position, and nothing downstream promises to
+accept one.
+
+`plan = { body; at = [ { context; sources; } ]; }` is the value the framework fires. With it, the
+door indexes each fired root that declares at least one slot, once per door, by the sources the root
+receives, so a planned terminal is answered from that firing's own result without re-applying the
+rule. A root with no slots is not indexed. A row whose key cannot be formed, a terminal outside the
+plan, and a door with no plan all take the positional path, which re-applies each level of the
+nesting chain once. The index is private to the door, and no output carries it.
 
 **The patterns** are Przymusinski's (1988, Example 9) pair. A `conditionalEdge` is
 `head ← when, ¬unless`, and an `abnormality` is `unless ← trigger`. In the well-founded model an

@@ -1,6 +1,7 @@
 # The door: Reynolds 1972 §6's one `apply` function, interpreting the records `defunctionalize` wrote.
 # The ONLY place in gen a closure is applied (design Q8 (c′)). Its call is the unifying spec's (§2.8):
-#   { id; context; sources; captured ? null; } -> Either { output; scope; }
+#   { id; context; sources; captured ? null; args ? null; } -> Either { output; scope; }
+# (`args` is a terminal's: the call that applies a declared terminal slot, `terminalSlots` below)
 # and every refusal is a value (`{ left = { code; witness; }; }`), never a throw (ADR-0025 item 1).
 {
   T,
@@ -25,6 +26,70 @@ let
     match
     ;
   ok = v: { right = v; };
+  # THE DECLARED TERMINAL SLOTS of a rule contract, normalised and validated: `{ right = [ { ctor; at; } ]; }`
+  # deduplicated (an exact duplicate is idempotent) and sorted, or a refusal naming the slot.
+  terminalSlots =
+    contract:
+    let
+      ts = contract.terminals or [ ];
+      valid =
+        s:
+        isAttrs s
+        &&
+          attrNames s == [
+            "at"
+            "ctor"
+          ]
+        && builtins.isString s.ctor
+        && builtins.elem s.ctor program.ctorNames
+        && isList s.at
+        && s.at != [ ]
+        && all (g: builtins.isString g && g != "") s.at;
+      uniq = builtins.foldl' (acc: s: if builtins.elem s acc then acc else acc ++ [ s ]) [ ] ts;
+      sorted = builtins.sort (a: b: builtins.toJSON a < builtins.toJSON b) uniq;
+      n = builtins.length sorted;
+      isPrefix =
+        a: b:
+        builtins.length a < builtins.length b
+        && builtins.genList (i: builtins.elemAt b i) (builtins.length a) == a;
+      overlaps = concatMap (
+        i:
+        concatMap (
+          j:
+          let
+            a = builtins.elemAt sorted i;
+            b = builtins.elemAt sorted j;
+          in
+          if i < j && a.ctor == b.ctor && (isPrefix a.at b.at || isPrefix b.at a.at) then
+            [
+              [
+                a
+                b
+              ]
+            ]
+          else
+            [ ]
+        ) (builtins.genList (x: x) n)
+      ) (builtins.genList (x: x) n);
+    in
+    if !isList ts then
+      refuse "terminal-slots-malformed" {
+        message = "a contract's `terminals` is a list of `{ ctor; at; }`; this one is a ${builtins.typeOf ts}";
+      }
+    else if filter (s: !(valid s)) ts != [ ] then
+      refuse "terminal-slot-malformed" {
+        message = "a declared terminal slot is `{ ctor; at; }`: ctor one of ${builtins.toJSON program.ctorNames}, at a non-empty list of non-empty names";
+      }
+    else if overlaps != [ ] then
+      refuse "terminal-slots-overlap" {
+        slots = head overlaps;
+        message = "two declared terminal slots of `${(head (head overlaps)).ctor}` overlap by prefix (${
+          builtins.toJSON (map (x: x.at) (head overlaps))
+        }); one would replace the other's enclosing value";
+      }
+    else
+      ok sorted;
+  slotsOf = contract: (terminalSlots contract).right or [ ];
   shortId = id: if builtins.stringLength id > 120 then builtins.substring 0 120 id + "…" else id;
   refuse = code: witness: { left = { inherit code witness; }; };
   # THE IDENTIFY STEP IS TOTAL. An id is decoded only once it matches refId's whole grammar, because
@@ -78,8 +143,128 @@ let
       cnf,
       declared ? null,
       nodeKinds ? null,
+      plan ? null,
     }:
     let
+      # THE PLANNED DOMAIN: `plan = { body; at = [ { context; sources; } ]; }`, the value the framework fires.
+      # Root ids from the admitted body's door clauses; one memo per root, keyed by the root's RECEIVED source
+      # projection. A row whose key cannot be formed (a throw, or outside refId's domain) is unplanned, so an
+      # unrelated row never decides another row's answer. The memo lives in this door's closure only.
+      recvNames =
+        rid:
+        let
+          p0 = W.patternOf lambdas.${rid}.fn;
+        in
+        if p0.kind == "formals" then
+          attrNames p0.formals
+        else if p0.kind == "open" then
+          declared
+        else
+          [ ];
+      projKey =
+        names: srcs:
+        let
+          s0 = if names == null then srcs else intersectAttrs (genAttrs names (_: null)) srcs;
+          chk = T.refId {
+            nested = {
+              outer = "k";
+              sources = s0;
+              position = [ ];
+              reads = null;
+            };
+          };
+        in
+        if chk ? left then null else builtins.toJSON s0;
+      planIds =
+        if plan == null then
+          [ ]
+        else
+          filter
+            (rid: lambdas ? ${rid} && isAttrs lambdas.${rid}.codomain && slotsOf lambdas.${rid}.codomain != [ ])
+            (
+              map (c: c.body.id) (
+                filter (c: isAttrs c && c ? body && (c.body.__bodyTerm or null) == "Ref") plan.body.clauses
+              )
+            );
+      # a node: the public result of one call, plus its private sidecar of nested nodes
+      node =
+        slots: call:
+        let
+          res = compute call;
+        in
+        {
+          inherit res slots;
+          side =
+            if res ? right then
+              builtins.mapAttrs (
+                k: f:
+                node slots (
+                  call
+                  // {
+                    id = k;
+                    captured = f;
+                  }
+                )
+              ) res.right.scope
+            else
+              { };
+        };
+      memo = listToAttrs (
+        map (rid: {
+          name = rid;
+          value =
+            let
+              names = recvNames rid;
+              rslots = slotsOf lambdas.${rid}.codomain;
+            in
+            {
+              inherit names;
+              rows = listToAttrs (
+                concatMap (
+                  row:
+                  let
+                    k = builtins.tryEval (projKey names row.sources);
+                  in
+                  if k.success && k.value != null then
+                    [
+                      {
+                        name = k.value;
+                        value = node rslots {
+                          id = rid;
+                          inherit (row) context sources;
+                        };
+                      }
+                    ]
+                  else
+                    [ ]
+                ) plan.at
+              );
+            };
+        }) planIds
+      );
+      memoNode =
+        rid: srcs:
+        let
+          m = memo.${rid};
+          k = projKey m.names srcs;
+        in
+        if k != null && m.rows ? ${k} then m.rows.${k} else null;
+      # the node of an id's parent: a planned root, or a planned node's sidecar entry; null when unplanned
+      nodeOf =
+        call: dd:
+        let
+          o = dd.nested.outer;
+          od = decode o;
+        in
+        if memo ? ${o} then
+          memoNode o call.sources
+        else if od != null && od ? nested then
+          let
+            pp = nodeOf call od;
+          in
+          if pp != null then pp.side.${o} or null else null
+        else
+          null;
       # What the closure receives (moved here from gen-aspects' context door). A formals
       # pattern is narrowed to its formals; an open pattern gets D, narrowed to E where E is declared
       # (unifying §2.8, UP3); `{ }:` gets `{ }`.
@@ -139,6 +324,8 @@ let
           refuse "rule-codomain" {
             message = "a rule closure returns a list of declarations; this one returned a ${builtins.typeOf v}";
           }
+        else if terminalSlots contract ? left then
+          (terminalSlots contract)
         else
           let
             ws = builtins.genList (
@@ -146,15 +333,48 @@ let
               let
                 x = builtins.elemAt v i;
               in
-              if W.isCallable x then (W.walk mode).aspectAt [ i ] x else W.leaf x
+              if W.isCallable x then (W.walk mode).aspectAt [ i ] x else lowerSlots i x
             ) (builtins.length v);
+            # Declared terminal slots `{ ctor; at; }`: deduplicated and order-normalised, so a repeated or
+            # reordered declaration lowers identically. Presence is decided level by level where the
+            # declaration is read; the slot value and every intermediate stay unforced at the firing.
+            slots = slotsOf contract;
+            setAt =
+              p: nv: x:
+              if p == [ ] then
+                nv
+              else if isAttrs x && x ? ${head p} then
+                x // { ${head p} = setAt (builtins.tail p) nv x.${head p}; }
+              else
+                x;
+            getAt = p: x: if p == [ ] then x else getAt (builtins.tail p) x.${head p};
+            lowerSlots =
+              i: x:
+              builtins.foldl' (
+                w: s:
+                let
+                  pos = [ i ] ++ s.at;
+                  id' = mode.idOf pos { reads = null; };
+                in
+                {
+                  value = setAt s.at (tm.ref id') w.value;
+                  found = w.found ++ [
+                    {
+                      inherit pos;
+                      id = id';
+                      fn = getAt s.at x;
+                    }
+                  ];
+                  bad = w.bad;
+                }
+              ) (W.leaf x) (filter (s: isAttrs x && x ? ctor && x.ctor == s.ctor) slots);
             decls = filter (x: !(isAttrs x && x ? body && !(x ? ctor))) (map (w: w.value) ws);
             fields = [
               "emits"
               "binds"
               "suppresses"
             ];
-            found = program.codomainBreaches contract decls;
+            found = program.codomainBreaches (removeAttrs contract [ "terminals" ]) decls;
             shapeBad = filter (b: b.field == "shape") found;
             breaches = filter (b: b.names != [ ]) (
               map (field: {
@@ -177,15 +397,131 @@ let
           else
             ok (W.combine ws // { value = map (w: w.value) ws; });
 
+      applyTerminal =
+        id: fn: args:
+        # THE TERMINAL CALLING CONVENTION is the hosted evaluator's (Den v1: `spec.instantiate (mkArgs spec)`):
+        # the callback receives the whole terminal argument set. It is NOT the rule door's coordinate narrowing.
+        # Where Nix itself would abort the application, the door refuses by name instead.
+        let
+          p = W.patternOf fn;
+          given = if isAttrs args then attrNames args else [ ];
+          r =
+            if p.kind == "formals" then
+              let
+                missing = filter (n: !(args ? ${n})) p.required;
+                unexpected = filter (n: !(p.formals ? ${n})) given;
+              in
+              if missing != [ ] then
+                refuse "required-coordinate-absent" {
+                  inherit missing;
+                  message = "the terminal callback requires argument(s) ${builtins.toJSON missing} the terminal does not pass";
+                }
+              else if p.closed && unexpected != [ ] then
+                refuse "terminal-args-unexpected" {
+                  inherit unexpected;
+                  message = "the terminal callback's closed pattern does not accept argument(s) ${builtins.toJSON unexpected} the terminal passes; add `...` to accept them";
+                }
+              else
+                ok args
+            else if p.kind == "open" then
+              ok args
+            else if given != [ ] then
+              refuse "terminal-args-unexpected" {
+                unexpected = given;
+                message = "the terminal callback takes no arguments (`{ }:`), and the terminal passes ${builtins.toJSON given}";
+              }
+            else
+              ok { };
+        in
+        if args == null then
+          refuse "terminal-args-absent" {
+            inherit id;
+            message = "the id names a declared terminal slot; the terminal applies it with its own `args`";
+          }
+        else if !W.isCallable fn then
+          refuse "terminal-not-callable" {
+            inherit id;
+            message = "the declared terminal slot holds a ${builtins.typeOf fn}, not a callback";
+          }
+        else if r ? left then
+          r
+        else
+          ok {
+            output = fn r.right;
+            scope = { };
+          };
+      # the dispatch exists only on a planned door; a `captured` call and every call to an unplanned door are
+      # the base door body
       self =
+        call:
+        if plan == null || (call.captured or null) != null || !builtins.isString call.id then
+          compute call
+        else if memo ? ${call.id} then
+          let
+            n = memoNode call.id call.sources;
+          in
+          if n != null then n.res else compute call
+        else if lambdas ? ${call.id} then
+          compute call
+        else
+          let
+            dd = decode call.id;
+            par = if dd != null && dd ? nested then nodeOf call dd else null;
+          in
+          if par == null || !(par.res ? right) then
+            compute call
+          else if (call.args or null) == null then
+            if par.side ? ${call.id} then par.side.${call.id}.res else compute call
+          else
+            terminalFast call dd par;
+      # THE PLANNED TERMINAL: one decode of the id, the parent node's own scope; no registry walk
+      terminalFast =
+        call: dd: par:
+        let
+          rb = filter (n: (call.sources.${n} or null) != dd.nested.sources.${n}) (
+            attrNames dd.nested.sources
+          );
+          isSlot = builtins.any (s: builtins.tail dd.nested.position == s.at) par.slots;
+          fn = par.res.right.scope.${call.id} or null;
+        in
+        if rb != [ ] then
+          refuse "source-rebound" {
+            coordinate = head rb;
+            recorded = dd.nested.sources.${head rb};
+            found = call.sources.${head rb} or null;
+            message = "the nested closure was written for coordinate ${head rb} from ${dd.nested.sources.${head rb}}, and this context supplies it from ${
+              toString (call.sources.${head rb} or "nowhere")
+            }";
+          }
+        else if !isSlot || fn == null then
+          compute call
+        else
+          applyTerminal call.id fn call.args;
+      compute =
         {
           id,
           context,
           sources,
           captured ? null,
+          args ? null,
         }:
         let
           d = decode id;
+          terminal =
+            d ? nested
+            && reg != null
+            && reg.codomain != "guard"
+            && builtins.any (s: builtins.tail d.nested.position == s.at) (slotsOf reg.codomain);
+          # the received sources in refId's domain (gen-identity's `<kind>:<sha256 hex>`), checked by
+          # refId itself before any nested identifier is minted from them
+          srcCheck = T.refId {
+            nested = {
+              outer = rootId;
+              sources = intersectAttrs got.right sources;
+              position = [ ];
+              reads = null;
+            };
+          };
           root = rootOf d;
           rootId = builtins.toJSON root;
           # a closure the loader met is registered at the root by its id; one met in a module function's
@@ -229,11 +565,35 @@ let
               reg.fn
             else if captured != null then
               captured
+            else if terminal then
+              recover d context
             else if fallback ? left then
               null
             else
               fallback.right.scope.${id} or null;
           p = W.patternOf fn;
+          # UNPLANNED TERMINAL: positional recovery along the chain, each level re-applied once at its
+          # recorded sources and its element selected; nothing re-lowered, no scope built
+          recover =
+            dn: ctx:
+            let
+              od = decode dn.nested.outer;
+              outerFn = if od ? declared then reg.fn else recover od ctx;
+              og =
+                if outerFn == null then
+                  null
+                else
+                  received (W.patternOf outerFn) (intersectAttrs dn.nested.sources ctx);
+            in
+            if og == null || og ? left then null else selectAt dn.nested.position (outerFn og.right);
+          selectAt =
+            q: v:
+            if q == [ ] then
+              v
+            else
+              selectAt (builtins.tail q) (
+                if builtins.isInt (head q) then builtins.elemAt v (head q) else v.${head q}
+              );
           # Nested identifiers: r′ = (outer, sources received, position, the inner's own reads).
           mode = {
             inherit cnf declared;
@@ -330,17 +690,35 @@ let
               d.nested.sources.${head rebound}
             }, and this context supplies it from ${toString (sources.${head rebound} or "nowhere")}";
           }
-        else if d ? nested && captured == null && fallback ? left then
+        else if d ? nested && captured == null && !terminal && fallback ? left then
           fallback
         else if fn == null then
           refuse "unregistered" {
             inherit id;
             message = "re-applying the outer did not produce a closure at ${builtins.toJSON d.nested.position}";
           }
+        else if terminal && args == null then
+          refuse "terminal-args-absent" {
+            inherit id;
+            message = "the id names a declared terminal slot; the terminal applies it with its own `args`";
+          }
+        else if terminal then
+          applyTerminal id fn args
+        else if args != null then
+          refuse "not-a-terminal-slot" {
+            inherit id;
+            message = "`args` is the terminal's; this id names no declared terminal slot";
+          }
         else if got ? left then
           got
         else if lowered ? left then
           lowered
+        else if lowered.right.found != [ ] && srcCheck ? left then
+          refuse "source-identity-malformed" {
+            inherit id;
+            witness = srcCheck.left;
+            message = "the context's sources must be gen-identity identities (`<kind>:<sha256 hex>`) before a nested closure can be named from them; mint them with `hashIdentity`";
+          }
         else
           ok {
             output = lowered.right.value;
@@ -355,5 +733,5 @@ let
     self;
 in
 {
-  inherit mkApply decode;
+  inherit mkApply decode terminalSlots;
 }

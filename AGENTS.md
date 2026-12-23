@@ -28,7 +28,7 @@ applied to its substrate). The root is published **UNAPPLIED** (`flake.nix`: `li
 hub applies it through `gen/lib/hubSubstrate.nix`.
 
 ```json
-["abnormality", "conditionalEdge", "defunctionalize", "lambdas", "lambdasMount", "mkApply", "registrations"]
+["abnormality", "conditionalEdge", "defunctionalize", "lambdas", "lambdasMount", "mkApply", "registrations", "terminalSlots"]
 ```
 
 `ci/tests/surface.nix` asserts that list.
@@ -42,6 +42,7 @@ hub applies it through `gen/lib/hubSubstrate.nix`.
 | mount the table inside each aspect        | `lambdasMount`                   | `lib/defunctionalize.nix` |
 | enumerate every registration (a read)     | `registrations`                  | `lib/walk.nix`            |
 | build the door                            | `mkApply`                        | `lib/apply.nix`           |
+| read a contract's terminal slots          | `terminalSlots`                  | `lib/apply.nix`           |
 | write a conditional edge / an abnormality | `conditionalEdge`, `abnormality` | `lib/catalogue.nix`       |
 
 Internal: `lib/walk.nix`, the one traversal shared by the loader and the door. It returns
@@ -58,6 +59,10 @@ nowhere (`ci/tests/purity.nix`).
   framework.
 - **Add a refusal:** return `refuse "<code>" { …; message; }` from `mkApply` (`lib/apply.nix`). Add a
   cell reading its code in `ci/tests/door.nix`. Name the plant that removes the refusal.
+- **Terminal slots:** `ci/tests/_fixtures/terminal.nix` is a framework whose rule contract declares
+  `terminals`, with and without `plan`. Codes are read in `ci/tests/terminal.nix`, messages in
+  `ci/tests-error.nix`. A terminal's `args` are applied with Nix's own semantics, never the rule
+  door's narrowing (`test-terminal-calling-convention-is-den-v1s`).
 - **Add a pattern:** follow the pattern contract in `lib/catalogue.nix`: one record, every field
   checked by name, conditions as terms, gen-program declarations out, nothing evaluated. Add a
   gen-demo declaration.

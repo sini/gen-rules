@@ -102,6 +102,130 @@ let
     src = _: throw "tests-error rootPlanted: a dependency was resolved before the check";
     bogus = 1;
   };
+  # THE TERMINAL'S REFUSALS (`./tests/terminal.nix` reads their codes). The door returns them as
+  # values; a consumer throws at its own surface with the door's code and message, and these cells
+  # are that surface, so the message is pinned exactly.
+  tf = import ./tests/_fixtures/terminal.nix args;
+  surfaced =
+    r:
+    builtins.deepSeq (if r ? left then throw "${r.left.code}: ${r.left.witness.message}" else r) null;
+  terminalOne =
+    instantiate:
+    tf.mk {
+      at = [ "x" ];
+      rules.p =
+        { thimble, ... }:
+        [
+          (tf.realize {
+            name = "t";
+            inherit instantiate;
+          })
+        ];
+    };
+  terminalWith =
+    instantiate: args:
+    let
+      c = terminalOne instantiate;
+    in
+    c.terminalAt (c.at "x" "t") "x" args;
+  withPkgs = {
+    pkgs = "PKGS";
+    modules = [ ];
+  };
+  terminalErrors = {
+    # A closed pattern given an argument it does not name: Nix aborts `called with unexpected
+    # argument 'pkgs'`; the door names it.
+    test-terminal-closed-pattern-given-an-unnamed-argument-is-refused-by-name = {
+      expr = surfaced (terminalWith ({ modules }: modules) withPkgs);
+      expectedError.msg = exactly "terminal-args-unexpected: the terminal callback's closed pattern does not accept argument(s) [\"pkgs\"] the terminal passes; add `...` to accept them";
+    };
+    # `{ }:` given any argument.
+    test-terminal-empty-pattern-given-arguments-is-refused-by-name = {
+      expr = surfaced (terminalWith ({ }: "none") withPkgs);
+      expectedError.msg = exactly "terminal-args-unexpected: the terminal callback takes no arguments (`{ }:`), and the terminal passes [\"modules\",\"pkgs\"]";
+    };
+    # A required formal the terminal does not pass: Nix aborts `called without required argument`.
+    test-terminal-required-argument-absent-is-refused-by-name = {
+      expr = surfaced (terminalWith ({ modules, host }: host) { modules = [ ]; });
+      expectedError.msg = exactly "required-coordinate-absent: the terminal callback requires argument(s) [\"host\"] the terminal does not pass";
+    };
+    test-terminal-slot-holding-a-non-callable-is-refused-by-name = {
+      expr = surfaced (terminalWith "not a function" { modules = [ ]; });
+      expectedError.msg = exactly "terminal-not-callable: the declared terminal slot holds a string, not a callback";
+    };
+    # A slot id applied without the terminal's `args`.
+    test-terminal-slot-without-args-is-refused-by-name = {
+      expr = surfaced (terminalWith (_: 1) null);
+      expectedError.msg = exactly "terminal-args-absent: the id names a declared terminal slot; the terminal applies it with its own `args`";
+    };
+    # `args` at an id naming no slot (the door with no plan: the planned door serves its root first).
+    test-terminal-args-at-a-non-slot-is-refused-by-name = {
+      expr =
+        let
+          c = tf.mk {
+            planned = false;
+            at = [ "x" ];
+            rules.p = { thimble, ... }: [ (tf.realize { instantiate = _: 1; }) ];
+          };
+        in
+        surfaced (
+          c.door {
+            id = c.cfg.rules.p.body.id;
+            context.thimble = "x";
+            sources.thimble = tf.src "x";
+            args.modules = [ ];
+          }
+        );
+      expectedError.msg = exactly "not-a-terminal-slot: `args` is the terminal's; this id names no declared terminal slot";
+    };
+    test-terminal-overlapping-slots-are-refused-by-name = {
+      expr = surfaced (
+        R.terminalSlots {
+          terminals = [
+            {
+              ctor = "realize";
+              at = [ "target" ];
+            }
+            tf.sInst
+          ];
+        }
+      );
+      expectedError.msg = exactly "terminal-slots-overlap: two declared terminal slots of `realize` overlap by prefix ([[\"target\",\"instantiate\"],[\"target\"]]); one would replace the other's enclosing value";
+    };
+    test-terminal-malformed-slot-is-refused-by-name = {
+      expr = surfaced (
+        R.terminalSlots {
+          terminals = [
+            {
+              ctor = "realize";
+              at = [ ];
+            }
+          ];
+        }
+      );
+      expectedError.msg = exactly "terminal-slot-malformed: a declared terminal slot is `{ ctor; at; }`: ctor one of [\"member\",\"deliver\",\"edge\",\"suppress\",\"realize\"], at a non-empty list of non-empty names";
+    };
+    test-terminal-slots-not-a-list-is-refused-by-name = {
+      expr = surfaced (R.terminalSlots { terminals = "x"; });
+      expectedError.msg = exactly "terminal-slots-malformed: a contract's `terminals` is a list of `{ ctor; at; }`; this one is a string";
+    };
+    # den-hoag-ojne0: a fired source outside refId's domain, where a nested id would be minted from
+    # it, is refused by name (it aborted at `idOf` with `attribute 'right' missing`).
+    test-terminal-source-outside-refids-domain-is-refused-by-name = {
+      expr =
+        let
+          c = terminalOne (_: 1);
+        in
+        surfaced (
+          c.door {
+            id = c.cfg.rules.p.body.id;
+            context.thimble = "x";
+            sources.thimble = "thimble:x";
+          }
+        );
+      expectedError.msg = exactly "source-identity-malformed: the context's sources must be gen-identity identities (`<kind>:<sha256 hex>`) before a nested closure can be named from them; mint them with `hashIdentity`";
+    };
+  };
 in
 {
   flake.testsError = {
@@ -643,5 +767,6 @@ in
           wrap = w.merge.mkBefore;
         }
       ]
-  );
+  )
+  // terminalErrors;
 }
