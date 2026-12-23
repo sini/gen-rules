@@ -163,6 +163,46 @@ in
       expectedError.msg = exactly "gen-rules.defunctionalize: fixture:0 at [\"fw\",\"aspects\",\"bad\",\"nixos\"]: a function at a class key that is neither a module function of `cnf.moduleArgs` nor a closure over declared coordinates; declare a module function of `cnf.moduleArgs`, or a closure at an aspect position";
     };
 
+    # G3/Q7 as amended (den-hoag-6v77n): under the open world a defaulted formal names no coordinate, so
+    # the function is a class module and the module system answers it, as it answers any module: an
+    # open pattern by looking the formal up, a closed one by its unexpected arguments.
+    test-a-defaulted-formal-at-a-class-key-under-the-open-world-is-looked-up-by-the-module-system = {
+      expr =
+        s1.classMarker
+          (s1.framework {
+            modules = [
+              {
+                aspects.main.nixos =
+                  {
+                    bobbin ? null,
+                    ...
+                  }:
+                  {
+                    marker = if bobbin == null then "none" else bobbin;
+                  };
+              }
+            ];
+          }).r.config.aspects.main.nixos;
+      expectedError.msg = exactly "gen-merge: module argument `bobbin' is not defined";
+    };
+
+    test-a-closed-defaulted-formal-at-a-class-key-under-the-open-world-is-refused-by-the-module-system = {
+      expr =
+        s1.classMarker
+          (s1.framework {
+            modules = [
+              {
+                aspects.main.nixos =
+                  {
+                    bobbin ? null,
+                  }:
+                  { };
+              }
+            ];
+          }).r.config.aspects.main.nixos;
+      expectedError.msg = "called with unexpected argument";
+    };
+
     test-a-function-whose-pattern-cannot-be-read-is-refused-by-name = {
       expr = builtins.deepSeq (node [ { fw.aspects.prim = builtins.head; } ] "prim") null;
       expectedError.msg = exactly "gen-rules.defunctionalize: fixture:0 at [\"fw\",\"aspects\",\"prim\"]: a function whose pattern cannot be read (a primop, or a functor whose __functor is not a lambda); write a closure with a formals pattern, an open pattern or `{ }:`";
