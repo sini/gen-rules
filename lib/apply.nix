@@ -229,9 +229,12 @@ let
                     [
                       {
                         name = k.value;
-                        value = node rslots {
-                          id = rid;
-                          inherit (row) context sources;
+                        value = {
+                          inherit (row) context;
+                          node = node rslots {
+                            id = rid;
+                            inherit (row) context sources;
+                          };
                         };
                       }
                     ]
@@ -242,13 +245,21 @@ let
             };
         }) planIds
       );
+      # A row answers a call only where the call matches it on everything the root reads: the received
+      # sources (the key) and the received context, which the closure reads and the sources do not determine.
       memoNode =
-        rid: srcs:
+        call: rid:
         let
           m = memo.${rid};
-          k = projKey m.names srcs;
+          k = projKey m.names call.sources;
+          row = m.rows.${k};
+          sameCtx =
+            if m.names == null then
+              call.context == row.context
+            else
+              builtins.all (n: (call.context.${n} or null) == (row.context.${n} or null)) m.names;
         in
-        if k != null && m.rows ? ${k} then m.rows.${k} else null;
+        if k != null && m.rows ? ${k} && sameCtx then row.node else null;
       # the node of an id's parent: a planned root, or a planned node's sidecar entry; null when unplanned
       nodeOf =
         call: dd:
@@ -257,7 +268,7 @@ let
           od = decode o;
         in
         if memo ? ${o} then
-          memoNode o call.sources
+          memoNode call o
         else if od != null && od ? nested then
           let
             pp = nodeOf call od;
@@ -457,8 +468,9 @@ let
         if plan == null || (call.captured or null) != null || !builtins.isString call.id then
           compute call
         else if memo ? ${call.id} then
+          # `args` at a root id is the base door's refusal (`not-a-terminal-slot`), never the row's firing
           let
-            n = memoNode call.id call.sources;
+            n = if (call.args or null) != null then null else memoNode call call.id;
           in
           if n != null then n.res else compute call
         else if lambdas ? ${call.id} then

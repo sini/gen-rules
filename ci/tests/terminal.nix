@@ -687,11 +687,64 @@ in
       expected = [
         {
           noArgs = "terminal-args-absent";
-          argsAtRoot = "right";
+          argsAtRoot = "not-a-terminal-slot";
         }
         {
           noArgs = "terminal-args-absent";
           argsAtRoot = "not-a-terminal-slot";
+        }
+      ];
+    };
+
+    # A planned row answers only a call that matches it on everything the root reads: the received
+    # sources and the received context. A call at a planned row's sources but another context is computed
+    # at its own context, the root firing and the terminal alike, as on the door with no plan.
+    test-terminal-planned-row-answers-only-its-own-context = {
+      expr = bothArms (
+        planned:
+        let
+          c = mk {
+            inherit planned;
+            at = [ "x" ];
+            rules.p =
+              { thimble, ... }:
+              [
+                (realize {
+                  name = thimble;
+                  instantiate = _: thimble;
+                })
+              ];
+          };
+          x = c.at "x" "x";
+          call =
+            id: extra:
+            c.door (
+              {
+                inherit id;
+                context.thimble = "y";
+                sources.thimble = src "x";
+              }
+              // extra
+            );
+          read = r: if r ? left then { refused = r.left.code; } else r.right.output;
+        in
+        {
+          root =
+            let
+              r = read (call c.cfg.rules.p.body.id { });
+            in
+            if r ? refused then r else map (d: d.target.name) r;
+          terminal = read (call x.d.target.instantiate.id { args = noArgs; });
+        }
+      );
+      expected = [
+        {
+          root = [ "y" ];
+          terminal = "y";
+        }
+        {
+          root = [ "y" ];
+          terminal = "y";
         }
       ];
     };

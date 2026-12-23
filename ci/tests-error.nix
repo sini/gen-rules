@@ -158,12 +158,30 @@ let
       expr = surfaced (terminalWith (_: 1) null);
       expectedError.msg = exactly "terminal-args-absent: the id names a declared terminal slot; the terminal applies it with its own `args`";
     };
-    # `args` at an id naming no slot (the door with no plan: the planned door serves its root first).
+    # `args` at an id naming no slot: the door with no plan, and (below) the planned door at a planned root.
     test-terminal-args-at-a-non-slot-is-refused-by-name = {
       expr =
         let
           c = tf.mk {
             planned = false;
+            at = [ "x" ];
+            rules.p = { thimble, ... }: [ (tf.realize { instantiate = _: 1; }) ];
+          };
+        in
+        surfaced (
+          c.door {
+            id = c.cfg.rules.p.body.id;
+            context.thimble = "x";
+            sources.thimble = tf.src "x";
+            args.modules = [ ];
+          }
+        );
+      expectedError.msg = exactly "not-a-terminal-slot: `args` is the terminal's; this id names no declared terminal slot";
+    };
+    test-terminal-args-at-a-planned-root-is-refused-by-name = {
+      expr =
+        let
+          c = tf.mk {
             at = [ "x" ];
             rules.p = { thimble, ... }: [ (tf.realize { instantiate = _: 1; }) ];
           };
