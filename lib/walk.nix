@@ -518,10 +518,13 @@ let
         else
           leaf v;
 
-      listAt =
-        pos: xs:
+      listAt = listAtFrom 0;
+      # A list's elements addressed from index `off`: an aspect's own `includes` in the door's output
+      # stands after the `off` nodes its lifts put ahead of it (`attrsAt`).
+      listAtFrom =
+        off: pos: xs:
         let
-          ws = genList (i: aspectAt (pos ++ [ i ]) (elemAt xs i)) (length xs);
+          ws = genList (i: aspectAt (pos ++ [ (off + i) ]) (elemAt xs i)) (length xs);
         in
         combine ws // { value = map (w: w.value) ws; };
 
@@ -634,38 +637,61 @@ let
         };
 
       # `{ <class> = f; }`, f over coordinates C and module args M, becomes the aspect-position closure
-      # `{ C }: { <class>.imports = [ <f with C applied, M kept> ]; }` (gate v2 G3): a door node in
-      # `includes`. The class value is aspect content whatever formals remain, so a coordinate-only f
-      # (M empty, not a module function of `cnf.moduleArgs` [gate v1 Q7]) lifts as any other does. A
-      # class-key `mkIf` the closure was written under wraps the class value (`l.wrap`).
+      # `{ C }: { <class> = <f with C applied, M kept>; }` (gate v2 G3, the envelope retired by
+      # den-hoag-ciixa): a door node in `includes`, whose class value is the applied closure itself, so it
+      # reaches the class option's fold at the depth an authored static class value does (gen-aspects
+      # presents an instance's class values through that fold). The class value is aspect content
+      # whatever formals remain (gate v1 Q7), and it is a module function by the arguments it FORWARDS,
+      # never by a mark: a closed pattern forwards exactly its module formals M; an open one forwards
+      # every argument the module system hands it, which includes `config` and `options`, handed to every
+      # module by gen-merge and nixpkgs alike, so it declares those (optional, so the set it is handed is
+      # unchanged) where `cnf.moduleArgs` names them, beside M. A closed coordinate-only f (M empty)
+      # forwards nothing: its class value is f applied to C, a module like any authored one. A class-key
+      # `mkIf` the closure was written under wraps the class value (`l.wrap`), and the class option's
+      # fold discharges it.
       liftOf =
         k: l:
         let
           margs = removeAttrs l.pattern.formals l.coords;
+          coordsOf = ctx: genAttrs l.coords (n: ctx.${n});
           # a closed pattern is handed exactly its formals; an open one the
           # module system's arguments, as gen-merge hands any module function
           give = args: if l.pattern.closed then builtins.intersectAttrs l.pattern.formals args else args;
+          forwards =
+            if l.pattern.closed then
+              margs
+            else
+              builtins.intersectAttrs moduleArgs {
+                config = true;
+                options = true;
+              }
+              // margs;
         in
         {
           __functionArgs = genAttrs l.coords (_: false);
           __functor = _: ctx: {
-            ${k} = l.wrap {
-              imports = [
+            ${k} = l.wrap (
+              if forwards == { } then
+                l.fn (coordsOf ctx)
+              else
                 {
-                  __functionArgs = margs;
-                  __functor = _: m: l.fn (give (m // genAttrs l.coords (n: ctx.${n})));
+                  __functionArgs = forwards;
+                  __functor = _: m: l.fn (give (m // coordsOf ctx));
                 }
-              ];
-            };
+            );
           };
         };
 
       # In the door's output (mode.strict) a closure's position is the address it stands at in the
       # lowered output, which the door's scope is keyed by (design Section 3 (f), G5) and gen-aspects
       # reads back there; at the loader it is the declaration's site, where the closure was written
-      # (Section 3 (d)). The two differ only where a lift moves a definition: the lifted node stands in
-      # `includes`, after the aspect's own elements, and a wrapped `includes` beside it stands inside
-      # the merge the lift adds (`contents` 0, the lifted nodes `contents` 1).
+      # (Section 3 (d)). The two differ only where a lift moves a definition. THE LIFTED NODES STAND
+      # FIRST in `includes`, ahead of the aspect's own elements (den-hoag-swwk0): a lift is the aspect's
+      # OWN class content, which is delivered at the aspect's own position, before its includes, as the
+      # static class value it replaces is (ADR-0029: `includes` order is positional authority). So the
+      # aspect's own elements stand after them, at `includes` index `i + n` for n lifts, and a wrapped
+      # `includes` beside them stands inside the merge the lift adds (the lifted nodes `contents` 0, the
+      # wrapped `includes` `contents` 1). Only an aspect that carries a lift moves.
       attrsAt =
         pos: v:
         let
@@ -678,14 +704,14 @@ let
               pos
               ++ [
                 "includes"
-                (length inc + n)
+                n
               ]
             else
               pos
               ++ [
                 "includes"
                 "contents"
-                1
+                0
                 n
               ];
           ws = mapAttrs (
@@ -698,19 +724,22 @@ let
               # entered (its closures are registrations already).
               leaf c
             else if k == "includes" then
-              includesAt (
-                pos
-                ++ [ k ]
-                ++ (
-                  if addressed && !(isList c) && lifted != [ ] then
-                    [
-                      "contents"
-                      0
-                    ]
-                  else
-                    [ ]
-                )
-              ) c
+              if addressed && isList c && lifted != [ ] then
+                listAtFrom (length lifted) (pos ++ [ k ]) c
+              else
+                includesAt (
+                  pos
+                  ++ [ k ]
+                  ++ (
+                    if addressed && !(isList c) && lifted != [ ] then
+                      [
+                        "contents"
+                        1
+                      ]
+                    else
+                      [ ]
+                  )
+                ) c
             else if cat == "class" then
               classAt (pos ++ [ k ]) c
             else if cat == null then
@@ -744,13 +773,13 @@ let
                     if extra == [ ] then
                       base
                     else if isList base then
-                      base ++ extra
+                      extra ++ base
                     else
                       # a wrapped `includes` (`mkIf c [ … ]`): the lifted nodes land as their own,
-                      # unconditional definition beside it
+                      # unconditional definition ahead of it
                       merge.mkMerge [
-                        base
                         extra
+                        base
                       ];
                 }
             );

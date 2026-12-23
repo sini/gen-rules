@@ -327,7 +327,7 @@ in
             ({ pkgs, ... }: { })
           ];
         };
-        # beside a wrapped `includes`, the lift lands as its own `includes` definition
+        # beside a wrapped `includes`, the lift lands as its own `includes` definition, ahead of it
         withWrappedIncludes = oneClass {
           aspects.main = {
             includes = merge.mkIf true [ inner ];
@@ -361,15 +361,16 @@ in
             fired = [ { nixos = "none"; } ];
           };
           mkMerge = lifted;
+          # the lifted own content stands ahead of the aspect's includes (den-hoag-swwk0)
           withWrappedIncludes = {
             registrations = 2;
             conditions = [
-              (has "thimble")
               (has "bobbin")
+              (has "thimble")
             ];
             fired = [
-              { description = "T-x"; }
               { nixos = "delivered"; }
+              { description = "T-x"; }
             ];
           };
           moduleFnIf = "m-P";
@@ -401,8 +402,10 @@ in
 
     # A class-key closure in the door's output is lifted into a nested door node, which
     # gen-aspects fires at the scope position the door keyed it by: the address the node stands at in
-    # the lowered output, after the aspect's own `includes` elements, and inside the lift's `mkMerge`
-    # beside a wrapped `includes` (whose own nested closures stand at `contents` 0 there).
+    # the lowered output, ahead of the aspect's own `includes` elements (den-hoag-swwk0: own content
+    # at the aspect's own position, before its includes), and inside the lift's `mkMerge` ahead of a
+    # wrapped `includes` (the lifted nodes at `contents` 0, the wrapped `includes`' own nested closures
+    # at `contents` 1). The aspect's own nested closures fire at their shifted addresses.
     test-a-door-site-class-key-closure-is-lifted-at-its-address = {
       expr = {
         coordinateOnly = doorLift { nixos = { bobbin, ... }: { marker = "co-${bobbin}"; }; };
@@ -448,16 +451,16 @@ in
           "second-b"
         ];
         afterNested = [
-          "B-b"
           "delivered"
+          "B-b"
         ];
         wrappedIncludes = [
-          "B-b"
           "delivered"
+          "B-b"
         ];
         wrappedForce = [
-          "B-b"
           "delivered"
+          "B-b"
         ];
         wholeIf = [ "delivered" ];
         nestedAspect = [ [ "delivered" ] ];

@@ -43,7 +43,15 @@ nowhere (`ci/tests/purity.nix`).
 **The lowering** is lazy and structure-preserving. At an aspect position, a context closure becomes a
 door node `guard <cond> (ref r)`, where `<cond>` is `has` over the required formals, or `always` for an
 open pattern. At a class key, a closure over declared coordinates is lifted into `includes`, while a
-module function is the module slot and is carried unchanged. At a rule position, a closure becomes a
+module function is the module slot and is carried unchanged. The lifted node stands first in
+`includes`, at the aspect's own position, ahead of the aspect's own elements, as the static class
+value it replaces would be delivered; so in an aspect that carries a lift, its own unnamed include
+elements are keyed one index later per lift (their key is their declaration address), and no other
+aspect's are. Fired, the node's class value is the closure applied to its coordinates, with no
+`imports` envelope, so gen-aspects' instance mint presents it at a static class value's depth. It is a
+module function by the arguments it forwards: a closed pattern's module formals, or, for an open one,
+`config` and `options` beside them; a closed coordinate-only closure forwards none, and its class
+value is its result. At a rule position, a closure becomes a
 door rule carrying its declared contract (`emits`, `binds`, `suppresses`). Nothing is applied: a
 top-level module function is wrapped by its formals and applied later by gen-merge.
 
