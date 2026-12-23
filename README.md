@@ -57,16 +57,16 @@ later by gen-merge.
 **The door** returns `{ right = { output; scope; }; }` or a refusal value
 `{ left = { code; witness; }; }`. It never throws. These are the refusal codes:
 
-| code                         | when                                                                                         |
-| ---------------------------- | -------------------------------------------------------------------------------------------- |
-| `not-a-registration`         | the id is not refId's whole encoding (checked by length, then by grammar, before any decode) |
-| `unregistered`               | the id is well-formed, but nothing is registered under its root                              |
-| `source-rebound`             | a nested closure meets a coordinate from a different source than the one it was written for  |
-| `required-coordinate-absent` | the door was called without a required formal                                                |
-| `guard-codomain`             | a guard closure's output holds a function outside a class key or an aspect position          |
-| `rule-codomain`              | a rule closure's output is not a list of declarations gen-program's rows know                |
-| `codomain-breach`            | a fired declaration falls outside the declared `emits`/`binds`/`suppresses`                  |
-| `source-identity-malformed`  | a nested id would be minted from a received source outside refId's `<kind>:<sha256 hex>`     |
+| code                         | when                                                                                                                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not-a-registration`         | the id is not refId's whole encoding (checked by length, then by grammar, before any decode)                                                                                                                     |
+| `unregistered`               | the id is well-formed, but nothing is registered under its root                                                                                                                                                  |
+| `source-rebound`             | a nested closure meets a coordinate from a different source than the one it was written for                                                                                                                      |
+| `required-coordinate-absent` | the door was called without a required formal                                                                                                                                                                    |
+| `guard-codomain`             | a guard closure's output holds a function outside a class key or an aspect position                                                                                                                              |
+| `rule-codomain`              | a rule closure's output is not a list of declarations gen-program's rows know                                                                                                                                    |
+| `codomain-breach`            | a fired declaration falls outside the declared `emits`/`binds`/`suppresses`                                                                                                                                      |
+| `source-identity-malformed`  | a received source is outside refId's `<kind>:<sha256 hex>` and the firing carries a nested closure, or the firing holds a declaration of a ctor its contract declares a terminal slot for (presence is not read) |
 
 A `null` contract field is the over-approximation and admits every name of that field. A closure
 found inside an output becomes a nested door node, and its identifier records the outer closure and
@@ -100,7 +100,9 @@ accept one.
 `plan = { body; at = [ { context; sources; } ]; }` is the value the framework fires. With it, the
 door indexes each fired root that declares at least one slot, once per door, by the sources the root
 receives, so a planned terminal is answered from that firing's own result without re-applying the
-rule. A root with no slots is not indexed. A row whose key cannot be formed, a terminal outside the
+rule. A row answers only a call that matches it on the received sources and the received context; any
+other call, and any call to a root id that carries `args`, is computed as on the door with no plan.
+A root with no slots is not indexed. A row whose key cannot be formed, a terminal outside the
 plan, and a door with no plan all take the positional path, which re-applies each level of the
 nesting chain once. The index is private to the door, and no output carries it.
 
