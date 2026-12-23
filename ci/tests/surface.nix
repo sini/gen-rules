@@ -14,6 +14,7 @@
         "lambdasMount"
         "mkApply"
         "registrations"
+        "terminalSlots"
       ];
     };
     # P3 row 20: `mkApply`'s field is `nodeKinds`. Its formals are native and closed, so the old
