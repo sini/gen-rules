@@ -95,8 +95,9 @@ accept one.
 `plan = { body; at = [ { context; sources; } ]; }` is the value the framework fires. With it, the
 door indexes each fired root that declares at least one slot, once per door, by the sources the root
 receives, so a planned terminal is answered from that firing's own result without re-applying the
-rule. A row answers only a call that matches it on the received sources and the received context; any
-other call, and any call to a root id that carries `args`, is computed as on the door with no plan.
+rule. A row answers every call whose received sources match it: the framework's obligation is that
+equal received sources carry equal received context, and a call that breaks it is answered with the
+row's firing. A call to a root id that carries `args` is computed as on the door with no plan.
 A root with no slots is not indexed. A row whose key cannot be formed, a terminal outside the
 plan, and a door with no plan all take the positional path, which re-applies each level of the
 nesting chain once. The index is private to the door, and no output carries it.
