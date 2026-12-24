@@ -31,6 +31,7 @@ let
       ;
   };
   door = import ./apply.nix {
+    inherit (identity) hashIdentity;
     inherit
       T
       aspects

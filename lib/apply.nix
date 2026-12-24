@@ -5,6 +5,7 @@
 # and every refusal is a value (`{ left = { code; witness; }; }`), never a throw (ADR-0025 item 1).
 {
   T,
+  hashIdentity,
   aspects,
   program,
   walk,
@@ -144,6 +145,12 @@ let
       declared ? null,
       nodeKinds ? null,
       plan ? null,
+      # PROTOTYPE SWITCH (oha3p proto, scratch only): the per-record door-output identity.
+      # b4m = the application minted once, each record over [application route occurrence];
+      # b4m1 = b4m, except a sole index-route record's id is the application mint itself.
+      # holes = a `null` list element is a hole: counted in the declaring index, emitting nothing.
+      outputIdentity ? "b4m",
+      holes ? true,
     }:
     let
       # THE PLANNED DOMAIN: `plan = { body; at = [ { context; sources; } ]; }`, the value the framework fires.
@@ -318,11 +325,15 @@ let
       # itself reads it as admitting every name of its field: a door rule declaring it FIRES, so `null`
       # is an admission at the firing, never a refusal (the over-approximation refusal belongs to a head
       # analysis, deferred) and never an abort.
-      lowerRule =
-        contract: mode: v:
+      lowerRule = lowerRuleAt null;
+      # oha3p b4n: `at` gives each element's DECLARING position (holes counted, a keyed name), so a
+      # nested closure or a terminal slot is registered where the author wrote it, never at the merged
+      # index. `recover`'s `selectAt` re-reads the raw return by that same position.
+      lowerRuleAt =
+        at: contract: mode: v:
         if !isList v then
           refuse "rule-codomain" {
-            message = "a rule closure returns a list of declarations; this one returned a ${builtins.typeOf v}";
+            message = "a rule closure returns a list of declarations, or a keyed attrset of records; this one returned a ${builtins.typeOf v}";
           }
         else if terminalSlots contract ? left then
           (terminalSlots contract)
@@ -332,8 +343,9 @@ let
               i:
               let
                 x = builtins.elemAt v i;
+                pi = if at == null then i else builtins.elemAt at i;
               in
-              if W.isCallable x then (W.walk mode).aspectAt [ i ] x else lowerSlots i x
+              if W.isCallable x then (W.walk mode).aspectAt [ pi ] x else lowerSlots pi x
             ) (builtins.length v);
             # Declared terminal slots `{ ctor; at; }`: deduplicated and order-normalised, so a repeated or
             # reordered declaration lowers identically. Presence is decided level by level where the
@@ -658,11 +670,126 @@ let
                 };
           };
           got = received p context;
+          raw = fn got.right;
+          # ── oha3p: THE DECLARED RETURN. A list (a `null` element a hole when `holes`), or a keyed
+          # attrset of records. Only each element's WHNF and its `ctor` presence are read, never payload.
+          isRecord = x: isAttrs x && x ? ctor;
+          keyedBad = filter (k: !(isRecord raw.${k} || W.isCallable raw.${k})) (attrNames raw);
+          shaped =
+            if isList raw then
+              let
+                es = builtins.genList (i: {
+                  inherit i;
+                  v = builtins.elemAt raw i;
+                }) (builtins.length raw);
+                kept = if holes then filter (e: e.v != null) es else es;
+              in
+              {
+                list = map (e: e.v) kept;
+                occ = map (e: {
+                  route = "index";
+                  at = e.i;
+                }) kept;
+              }
+            else if isAttrs raw && !W.isCallable raw then
+              {
+                list = map (k: raw.${k}) (attrNames raw);
+                occ = map (k: {
+                  route = "key";
+                  at = k;
+                }) (attrNames raw);
+              }
+            else
+              null;
           lowered =
             if reg.codomain == "guard" then
-              lowerGuard mode (fn got.right)
+              lowerGuard mode raw
+            else if shaped == null then
+              refuse "rule-codomain" {
+                message = "a rule closure returns a list of declarations, or a keyed attrset of records; this one returned a ${builtins.typeOf raw}";
+              }
+            else if !isList raw && keyedBad != [ ] then
+              refuse "rule-codomain" {
+                key = head keyedBad;
+                message = "a keyed return's value under '${head keyedBad}' is not a record; a single record is returned as a one-element list";
+              }
             else
-              lowerRule reg.codomain mode (fn got.right);
+              lowerRuleAt (map (o: o.at) shaped.occ) reg.codomain mode shaped.list;
+          # ── oha3p b4m: the door-output identity. The application is minted ONCE (registration and the
+          # received coordinates' SOURCES, never their values); each record over [application route
+          # occurrence]. A DECLARED PRICE (ADR-0025 item 1): `occurrence` is forced to check it is a
+          # string, so an uncatchable error inside a computed `occurrence` aborts the caller.
+          gotNames = attrNames got.right;
+          noSrc = filter (n: (sources.${n} or null) == null) gotNames;
+          appMint = hashIdentity "door-application" [ "registration" "sources" ] (
+            l:
+            {
+              registration = id;
+              sources = intersectAttrs got.right sources;
+            }
+            .${l}
+          );
+          originOf =
+            o:
+            if !(o ? occurrence) then
+              null
+            else
+              let
+                k = builtins.tryEval o.occurrence;
+              in
+              if k.success && builtins.isString k.value then k.value else false;
+          outRecs = filter isRecord lowered.right.value;
+          origins = filter builtins.isString (map originOf outRecs);
+          dupOrigins =
+            let
+              g = builtins.groupBy (k: k) origins;
+            in
+            filter (k: builtins.length g.${k} > 1) (attrNames g);
+          sole = outputIdentity == "b4m1" && builtins.length outRecs == 1;
+          mintOcc =
+            route: occurrence:
+            if sole && route == "index" then
+              { minted = appMint; }
+            else
+              {
+                minted = hashIdentity "door-occurrence" [ "application" "route" "occurrence" ] (
+                  l:
+                  {
+                    application = appMint;
+                    inherit route occurrence;
+                  }
+                  .${l}
+                );
+              };
+          outputMint =
+            i: o:
+            let
+              k = originOf o;
+              e = builtins.elemAt shaped.occ i;
+            in
+            if noSrc != [ ] then
+              {
+                unmintable = "the closure received coordinate(s) ${builtins.toJSON noSrc} with no source identity; a door output is identified by its sources, never by values";
+              }
+            else if k == false then
+              { unmintable = "the record's `occurrence` does not evaluate to a string"; }
+            else if k != null && builtins.elem k dupOrigins then
+              {
+                unmintable = "two records of one application carry the occurrence ${builtins.toJSON k}; an occurrence names one record, so the pair is refused, never collapsed";
+              }
+            else if k != null then
+              mintOcc "origin" k
+            else
+              mintOcc e.route e.at;
+          withMints =
+            v:
+            builtins.genList (
+              i:
+              let
+                o = builtins.elemAt v i;
+              in
+              if isRecord o then o // { __mint = outputMint i o; } else o
+            ) (builtins.length v);
         in
         if root == null then
           refuse "not-a-registration" {
@@ -722,7 +849,7 @@ let
           }
         else
           ok {
-            output = lowered.right.value;
+            output = if reg.codomain == "guard" then lowered.right.value else withMints lowered.right.value;
             scope = listToAttrs (
               map (x: {
                 name = x.id;
