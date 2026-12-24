@@ -32,6 +32,13 @@
     gen-aspects.inputs.gen-merge.follows = "gen-merge";
     gen-aspects.inputs.gen-identity.follows = "gen-identity";
     gen-aspects.inputs.gen-algebra.follows = "gen-algebra";
+    # The delivery reader the lifted-carrier cells read through (`tests/lift-carrier.nix`): gen-aspects'
+    # aspect type, `instancesFor`, then gen-delivery's `project`. Taken as source and applied to this
+    # oracle's own substrate, so its library binds the same gen-aspects and gen-merge the door does.
+    gen-delivery = {
+      url = "github:sini/gen-delivery";
+      flake = false;
+    };
   };
 
   outputs =
@@ -56,6 +63,16 @@
           identity
           ;
       };
+      genDelivery = import "${inputs.gen-delivery}/lib" {
+        inherit
+          algebra
+          aspects
+          prelude
+          scope
+          identity
+          ;
+        graph = inputs.gen-graph.lib;
+      };
       genRules = import ../lib {
         inherit
           algebra
@@ -79,6 +96,7 @@
         genProgram = program;
         genMerge = merge;
         genPrelude = prelude;
+        inherit genDelivery;
       };
       # Cells whose subject is an error MESSAGE cannot live under `testModules`: the batch asserter
       # behind `checks.default` forces every `expr` UNCONDITIONALLY, so a cell with a throwing `expr`
@@ -86,6 +104,9 @@
       # `nix-unit --flake ./ci#testsError`.
       extraModules = [
         ./tests-error.nix
+        # A PROCESS plane (den-hoag-0f82s T3): its verdict is a process exit over the evaluator's
+        # statistics, read by `apps.tests-process` (`ci --tests-process`), not a nix-unit output.
+        ./tests-process.nix
       ];
     };
 }

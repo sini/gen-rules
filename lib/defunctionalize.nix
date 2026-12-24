@@ -347,25 +347,69 @@ let
   # loader and at the door alike (`walk.mountsOf`), so the two sites cannot disagree on where it is.
   # Inside the aspect submodule `name` is this table, never a nested aspect: it holds registration
   # records only, and refuses anything else by name.
+  #
+  # One key is not a registration: the lifted carrier (gen-aspects `liftCarrierKey`), where the loader
+  # writes the door nodes it lifts from class keys, `{ <class> = [ node … ]; }`, one definition per
+  # lifting module (den-hoag-0f82s). No registration identifier spells it (an identifier is a JSON
+  # object, `{"declared":…}`), and every registration reader skips it (`walk.viewOf`). Its own law: an
+  # attrset of lists of guard nodes, its definitions concatenated per class, so the merged value is
+  # well defined; gen-aspects reads the definitions, never the merged value.
+  carrierKey = aspects.liftCarrierKey;
+  mountEntry = merge.types.defineType {
+    name = "gen-rules.lambdasMount.entry";
+    mergeDefs.__functor =
+      _: loc: defs:
+      if prelude.last loc == carrierKey then
+        builtins.zipAttrsWith (_: builtins.concatLists) (map (d: d.value) defs)
+      else if length defs == 1 then
+        (head defs).value
+      else
+        merge.types.raw.merge loc defs;
+  };
   lambdasMount = name: {
     key = W.mountKey;
     options.${name} = merge.mkOption {
-      inherit (lambdas) type default description;
+      type = merge.lazyAttrsOf mountEntry;
+      inherit (lambdas) default description;
       apply =
         t:
         let
-          bad = builtins.filter (id: !(isAttrs t.${id} && t.${id} ? fn && t.${id} ? codomain)) (attrNames t);
+          ids = builtins.filter (id: id != carrierKey) (attrNames t);
+          bad = builtins.filter (id: !(isAttrs t.${id} && t.${id} ? fn && t.${id} ? codomain)) ids;
           # a record the loader made names the identifier it registered it under; one that does not was
           # written by hand, and is refused wherever its table is read (ADR-0025 item 1: refused by
           # name, never dropped). The name is a well-formedness check, not provenance: anyone can write
           # it, so a record that names its key and differs is refused where records unite (the door,
           # `walk.registrations`)
-          foreign = builtins.filter (id: (t.${id}.id or null) != id) (attrNames t);
+          foreign = builtins.filter (id: (t.${id}.id or null) != id) ids;
+          # the carrier's law, checked where its value is read
+          carrierBad =
+            c:
+            if !(isAttrs c) then
+              "a ${builtins.typeOf c}"
+            else
+              let
+                off = builtins.filter (k: !(isList c.${k} && builtins.all aspects.isGuardLeaf c.${k})) (
+                  attrNames c
+                );
+              in
+              if off == [ ] then null else "class keys ${toJSON off} not holding lists of guard nodes";
+          carrier =
+            c:
+            let
+              why = carrierBad c;
+            in
+            if why == null then
+              c
+            else
+              throw "gen-rules.lambdasMount: `${name}` holds ${why} under `${carrierKey}`, the lifted carrier: it holds only the door nodes gen-rules' loader lifts from class keys, `{ <class> = [ node … ]; }`. Write the closure at a class key, and the loader lifts it.";
         in
         if bad != [ ] then
           throw "gen-rules.lambdasMount: `${name}` is gen-rules' registration table, mounted inside the aspect submodule, and it holds ${toJSON bad}, which are not registration records (`{ fn; codomain; }`): a nested aspect cannot be named `${name}`. Rename the aspect, or mount the table under another name."
         else if foreign != [ ] then
           throw "gen-rules.lambdasMount: `${name}` holds records under ${toJSON foreign} that gen-rules' loader did not make: an aspect's registration table holds only the records the loader registers for the closures it lowers (each names its identifier), or carries with an aspect returned by reference. Write the closure at an aspect position, and the loader registers it."
+        else if t ? ${carrierKey} then
+          t // { ${carrierKey} = carrier t.${carrierKey}; }
         else
           t;
     };
@@ -373,12 +417,173 @@ let
 
   getAt = p: v: foldl' (acc: k: acc.${k} or { }) v p;
 
+  # THE HAS-LIFT BIT (den-hoag-0f82s), gen-aspects' `cnf.hasLift`: `prefix: bool`, whether a lifted
+  # node can stand in the aspect at `prefix`, derived once per evaluation from the modules this loader
+  # lowered, so gen-aspects reads the lifted carrier only there. It never answers `false` where a
+  # module could lift:
+  # - an aspect at an attrset path answers whether a lowered definition of it, under the `mkIf`s
+  #   enclosing it, writes a carrier holding a node, which forces what reading main's lowered
+  #   `includes` forced: the class values' WHNF;
+  # - an aspect held in a list (an `includes` element, gen-aspects' `treeLoc` test) has no path the
+  #   loader can key, so it answers `true`, as does the root prefix `[ ]`;
+  # - an aspect-position module function answers `true` at its path and below it;
+  # - a top-level module function is lowered only when the module system applies it, so a load holding
+  #   one answers `true` everywhere.
+  # The modules are read as `lowerModule` built them: full-form modules and their `imports`, through
+  # the four property wrappers. A lowered module of any other shape is refused by name. The lookup
+  # walks a path-keyed tree of the collections, united across modules once per evaluation, so its cost
+  # does not grow with the number of modules.
+  hasLiftOf =
+    { cnf, aspectPaths }:
+    lowered:
+    let
+      mounts = W.mountsOf cnf;
+      mount = if mounts == [ ] then null else head mounts;
+      unionKey = "gen-rules.lambdasMount:";
+      isUnion = m: isAttrs m && builtins.isString (m.key or null) && prelude.hasPrefix unionKey m.key;
+      refuse =
+        at: m:
+        throw "gen-rules.hasLiftOf: the lowered module at ${at} is of type ${builtins.typeOf m}, which is neither an attrset, a module function nor a property wrapper, so `hasLift` cannot tell where it lifts. Hand `hasLiftOf` the modules `defunctionalize` returned.";
+      # every lowered module's `config`, and whether a module function is among them
+      modsOf =
+        at: m:
+        if isUnion m then
+          {
+            fn = false;
+            configs = [ ];
+          }
+        else if W.isCallable m then
+          {
+            fn = true;
+            configs = [ ];
+          }
+        else if isAttrs m then
+          let
+            ims = genList (i: modsOf "${at}.imports.${toString i}" (elemAt (m.imports or [ ]) i)) (
+              length (m.imports or [ ])
+            );
+          in
+          {
+            fn = builtins.any (x: x.fn) ims;
+            configs = (if m ? config then [ m.config ] else [ ]) ++ builtins.concatMap (x: x.configs) ims;
+          }
+        else
+          refuse at m;
+      all' = genList (i: modsOf "[${toString i}]" (elemAt lowered i)) (length lowered);
+      anyFn = builtins.any (x: x.fn) all';
+      # a definition and the conjunction of the `mkIf` conditions above it, unread until asked
+      unwrap =
+        d:
+        let
+          ty = if isAttrs d.v then d.v._type or null else null;
+        in
+        if ty == "if" then
+          unwrap {
+            v = d.v.content;
+            c = d.c && d.v.condition;
+          }
+        else if ty == "merge" then
+          builtins.concatMap (x: unwrap (d // { v = x; })) d.v.contents
+        else if ty == "override" || ty == "order" then
+          unwrap (d // { v = d.v.content; })
+        else
+          [ d ];
+      step =
+        s: ds:
+        builtins.concatMap (
+          d:
+          if isAttrs d.v && d.v ? ${s} then
+            unwrap {
+              v = d.v.${s};
+              inherit (d) c;
+            }
+          else
+            [ ]
+        ) ds;
+      tops = builtins.concatMap (
+        c:
+        unwrap {
+          v = c;
+          c = true;
+        }
+      ) (builtins.concatMap (x: x.configs) all');
+      # one aspect position's definitions: a module function there covers the subtree; a carrier
+      # definition that survives its conditions lifts here; the children are united lazily by name
+      nodeOf = ds: {
+        all = builtins.any (d: W.isCallable d.v) ds;
+        has =
+          mount != null
+          && builtins.any (
+            d:
+            isAttrs d.v
+            && d.v ? ${mount}
+            && builtins.any (
+              w:
+              isAttrs w.v
+              && w.v ? ${carrierKey}
+              && w.c
+              && builtins.any (k: w.v.${carrierKey}.${k} != [ ]) (attrNames w.v.${carrierKey})
+            ) (step mount [ d ])
+          ) ds;
+        children = builtins.zipAttrsWith (_: xs: nodeOf (builtins.concatLists xs)) (
+          map (
+            d:
+            builtins.mapAttrs (
+              _: x:
+              unwrap {
+                inherit (d) c;
+                v = x;
+              }
+            ) d.v
+          ) (builtins.filter (d: isAttrs d.v) ds)
+        );
+      };
+      collections = builtins.zipAttrsWith (_: xs: nodeOf (builtins.concatLists xs)) (
+        builtins.concatMap (
+          p:
+          map (
+            d:
+            if isAttrs d.v then
+              builtins.mapAttrs (
+                _: x:
+                unwrap {
+                  inherit (d) c;
+                  v = x;
+                }
+              ) d.v
+            else
+              { }
+          ) (foldl' (ds: s: step s ds) tops p)
+        ) aspectPaths
+      );
+      lookup =
+        n: steps:
+        if n.all then
+          true
+        else if steps == [ ] then
+          n.has
+        else if n.children ? ${head steps} then
+          lookup n.children.${head steps} (tail steps)
+        else
+          false;
+    in
+    p:
+    if p == [ ] || builtins.elem "includes" (tail p) then
+      true
+    else if anyFn then
+      true
+    else if collections ? ${head p} then
+      lookup collections.${head p} (tail p)
+    else
+      false;
+
 in
 {
   inherit
     defunctionalize
     lambdas
     lambdasMount
+    hasLiftOf
     siteOf
     ;
 }

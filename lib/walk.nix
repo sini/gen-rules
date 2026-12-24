@@ -235,8 +235,10 @@ let
             ) bs
           );
         };
+      # The table's registrations, the lifted carrier excluded: it holds door nodes, never records
+      # (den-hoag-0f82s; gen-aspects `liftCarrierKey`). Every registration reader reaches a table here.
       nodeViewOf = a: {
-        own = a.${t};
+        own = removeAttrs a.${t} [ aspects.liftCarrierKey ];
         keys = mapAttrs (k: v: if nested k && isNode v then nodeView v else null) a;
         includes =
           let
@@ -527,12 +529,13 @@ let
 
       # At a class key the value is classified and not entered (design Section 3 (b), gate v2 G3). Every
       # field is lazy: the aspect's attribute set never depends on a class value, and a class value is
-      # forced only when its own position, or the aspect's `includes` (where a lift lands), is read.
+      # forced only when its own position, or the place a lift lands (the lifted carrier at the loader,
+      # `includes` in the door's output), is read.
       #
       # A wrapper at a class key is lowered through like any other (`wrapperAt`), with one exception the
-      # lift forces. A lift MOVES the class definition into a node in `includes`: `mkIf` is a condition
-      # on that definition alone, so it moves with it, around the class value inside the lifted node's
-      # output; the `includes` entry stays plain, so reading `includes` never forces the condition
+      # lift forces. A lift MOVES the class definition into a door node: `mkIf` is a condition on that
+      # definition alone, so it moves with it, around the class value inside the lifted node's output;
+      # the node's entry stays plain, so reading where it lands never forces the condition
       # (design Section 3 (b): "it adds no strictness"). `mkMerge` is structure: each content lifts as
       # its own node. An override or order property ranks a definition against its siblings at the
       # option it is discharged at, and the lift changes that option, so a liftable closure under one is
@@ -680,9 +683,10 @@ let
       # In the door's output (mode.strict) a closure's position is the address it stands at in the
       # lowered output, which the door's scope is keyed by (design Section 3 (f), G5) and gen-aspects
       # reads back there; at the loader it is the declaration's site, where the closure was written
-      # (Section 3 (d)). The two differ only where a lift moves a definition: the lifted node stands in
-      # `includes`, after the aspect's own elements, and a wrapped `includes` beside it stands inside
-      # the merge the lift adds (`contents` 0, the lifted nodes `contents` 1).
+      # (Section 3 (d)). The two differ only where a lift moves a definition: in the door's output the
+      # lifted node stands in `includes`, after the aspect's own elements, and a wrapped `includes` beside
+      # it stands inside the merge the lift adds (`contents` 0, the lifted nodes `contents` 1). At the
+      # loader it stands in the mounted table's lifted carrier, at the class key's site.
       attrsAt =
         pos: v:
         let
@@ -738,15 +742,49 @@ let
               leaf c
           ) v;
           classKeys = filter (k: category k == "class") (attrNames v);
-          liftWalks = genList (
-            n:
-            let
-              x = elemAt lifted n;
-            in
-            closureAt (if addressed then landing n else x.l.pos) (liftOf x.k x.l)
-          ) (length lifted);
+          # At the loader each class's lifted nodes, in the order its definitions hold them.
+          classWalks = genAttrs classKeys (k: map (l: closureAt l.pos (liftOf k l)) ws.${k}.lifts);
+          liftWalks =
+            if addressed then
+              genList (
+                n:
+                let
+                  x = elemAt lifted n;
+                in
+                closureAt (landing n) (liftOf x.k x.l)
+              ) (length lifted)
+            else
+              builtins.concatMap (k: classWalks.${k}) classKeys;
           base = if ws ? includes then ws.includes.value else [ ];
           extra = map (w: w.value) liftWalks;
+          # THE LIFTED CARRIER (den-hoag-0f82s). At the loader the lifted nodes never enter `includes`:
+          # priority is discharged per option, so there an author's `mkForce`/`mkDefault` on `includes`
+          # would rank them, and no single priority for them is correct. They are this definition's
+          # definition of the mounted table's reserved key (gen-aspects `liftCarrierKey`), keyed by this
+          # definition's class keys; gen-aspects reads them into `includes` as a definition of this
+          # module at default order. `includes` passes through as written. The key is written wherever
+          # the definition has a class key, a fact about names, so reading the table's key set forces no
+          # class value; each class's list forces its value's WHNF only when read, as main's lowered
+          # `includes` did.
+          carrierMount = if tableKeys == [ ] then null else head tableKeys;
+          carried = !addressed && carrierMount != null;
+          carrier =
+            let
+              c = {
+                ${aspects.liftCarrierKey} = mapAttrs (_: map (w: w.value)) classWalks;
+              };
+            in
+            # a node already holding a table (an aspect value carried by reference, its table merged)
+            # keeps it, the carrier beside its records; a table under a property wrapper is merged
+            if !(ws ? ${carrierMount}) then
+              c
+            else if isAttrs ws.${carrierMount}.value && !(ws.${carrierMount}.value ? _type) then
+              ws.${carrierMount}.value // c
+            else
+              merge.mkMerge [
+                ws.${carrierMount}.value
+                c
+              ];
         in
         combine (builtins.attrValues ws ++ liftWalks)
         // {
@@ -755,6 +793,8 @@ let
             // (
               if classKeys == [ ] then
                 { }
+              else if carried then
+                { ${carrierMount} = carrier; }
               else
                 {
                   includes =

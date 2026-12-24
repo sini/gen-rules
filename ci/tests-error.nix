@@ -546,6 +546,37 @@ in
       expectedError.msg = exactly "gen-rules.lambdasMount: `lambdas` is gen-rules' registration table, mounted inside the aspect submodule, and it holds [\"nixos\"], which are not registration records (`{ fn; codomain; }`): a nested aspect cannot be named `lambdas`. Rename the aspect, or mount the table under another name.";
     };
 
+    # The lifted carrier (den-hoag-0f82s) has its own law under its reserved key: an attrset of class
+    # keys, each a list of guard nodes. Anything else there is refused by name where it is read.
+    test-a-malformed-lifted-carrier-is-refused-by-name = {
+      expr =
+        let
+          h = import ./tests/_fixtures/lift-harness.nix args;
+        in
+        (h.cfgOf [
+          {
+            aspects.main.lambdas.${h.ck} = {
+              nixos = [ 1 ];
+            };
+          }
+        ]).aspects.main.lambdas.${h.ck};
+      expectedError.msg = exactly "gen-rules.lambdasMount: `lambdas` holds class keys [\"nixos\"] not holding lists of guard nodes under `__lifted`, the lifted carrier: it holds only the door nodes gen-rules' loader lifts from class keys, `{ <class> = [ node … ]; }`. Write the closure at a class key, and the loader lifts it.";
+    };
+
+    # The has-lift bit never reads an unclassifiable lowered module as lifting nothing: it refuses by name.
+    test-hasLiftOf-refuses-an-unclassifiable-lowered-module-by-name = {
+      expr =
+        let
+          h = import ./tests/_fixtures/lift-harness.nix args;
+        in
+        (R.hasLiftOf {
+          cnf = h.cnf0;
+          aspectPaths = [ [ "aspects" ] ];
+        } [ (h.load 7 42) ])
+          [ "main" ];
+      expectedError.msg = exactly "gen-rules.hasLiftOf: the lowered module at [0].imports.0 is of type int, which is neither an attrset, a module function nor a property wrapper, so `hasLift` cannot tell where it lifts. Hand `hasLiftOf` the modules `defunctionalize` returned.";
+    };
+
     # The one mismatch the mount leaves formable: the schema built from a cnf WITHOUT the mount while the
     # loader and the door read one WITH it. The table key is then a freeform nested aspect, and the
     # registered record is refused by gen-aspects at its position, never served.
@@ -605,7 +636,7 @@ in
       ] { thimble = "x"; }) null;
       expectedError.msg =
         "^"
-        + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"imports\",0,\"imports\",0,\"includes\",0]`: absent-coordinate: {\"name\":\"bobbin\"}";
+        + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[{\"lifted\":0},\"nixos\",0]`: absent-coordinate: {\"name\":\"bobbin\"}";
     };
 
     # A closure in the result of a module function a closure returned.

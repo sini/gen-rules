@@ -35,6 +35,7 @@ nowhere (`ci/tests/purity.nix`).
 | lower closures at the framework's loader | `defunctionalize { cnf; declared ? null; key; lambdasPath; aspectPaths ? [ ]; rulePaths ? [ ]; }` |
 | declare the registration table           | `lambdas`, an option the framework mounts at `lambdasPath`                                        |
 | mount the table inside each aspect       | `lambdasMount name`, a module the framework puts in `cnf.aspectModules`                           |
+| say where a lifted node can stand        | `hasLiftOf { cnf; aspectPaths; } lowered`, gen-aspects' `cnf.hasLift` over the lowered modules    |
 | enumerate every registration (a read)    | `registrations lambdas`, the ids once each; forces every aspect, so never the door's path         |
 | build the door                           | `mkApply { lambdas; cnf; declared ? null; nodeKinds ? null; plan ? null; }`                       |
 | read a contract's terminal slots         | `terminalSlots contract`, the validated, deduplicated and sorted `terminals`, or a refusal        |
@@ -45,8 +46,18 @@ nowhere (`ci/tests/purity.nix`).
 door node `guard <cond> (ref r)`, where `<cond>` is `has` over the required formals, or `always` for an
 open pattern. At a class key, a function is classified by the coordinates its pattern reads: its
 required formals outside `cnf.moduleArgs`, and its defaulted ones outside them that the declared set
-names. A function reading coordinates is a closure and is lifted into `includes`; its condition is
-`has` over the required ones, and a defaulted one the context lacks takes its default. A function
+names. A function reading coordinates is a closure and is lifted to a door node; its condition is
+`has` over the required ones, and a defaulted one the context lacks takes its default. At the loader the
+lifted node never enters `includes`, where an author's `mkForce` or `mkDefault` on `includes` would rank
+it too: it is the definition's definition of the mounted table's lifted carrier (gen-aspects'
+`liftCarrierKey`), `{ <class> = [ node … ]; }`, and gen-aspects reads it into `includes` as a definition
+of its own module at default order. Registration readers skip that key. In a door's output, where an
+aspect is one definition, the lifted node stands in `includes`. `hasLiftOf` hands gen-aspects the bit
+saying where a lift can stand, built once from the modules the loader returned: an aspect path whose
+lowered definition holds a lifted node, an aspect held in a list, an aspect-position module function and
+everything below it, and every path when a top-level module function is loaded. Hand it the same `cnf`
+and `aspectPaths` the loader took, as `cnf.hasLift` of the schema's cnf; without it every aspect reads the
+carrier, which is correct and costs more. A function
 reading none (an open pattern, `_:`, or formals that are all module arguments or undeclared
 defaulted ones) is a class module: the module slot, carried unchanged, and its arguments are the class
 module system's, so an open pattern is never handed a coordinate. At a rule position, a closure becomes a

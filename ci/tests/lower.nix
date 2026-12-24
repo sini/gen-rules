@@ -179,12 +179,13 @@ in
       };
     };
 
-    # G3: a closure over declared coordinates at a class key is lifted to a door node in `includes`,
-    # and the class key's value becomes `{ }`. Firing it yields a module of `pkgs`.
+    # G3: a closure over declared coordinates at a class key is lifted to a door node, and the class
+    # key's value becomes `{ }`. At the loader the node stands in the mounted table's lifted carrier,
+    # under its class (den-hoag-0f82s), never in `includes`. Firing it yields a module of `pkgs`.
     test-lower-class-lift = {
       expr =
         let
-          n = builtins.head (lifted.node "lifted").includes;
+          n = builtins.head (lifted.node "lifted").lambdas.${w.aspects.liftCarrierKey}.nixos;
         in
         {
           classEmptied = (lifted.node "lifted").nixos;
@@ -214,7 +215,8 @@ in
       expected = true;
     };
 
-    # The aspect's attribute set never depends on a class value.
+    # The aspect's attribute set never depends on a class value: a class key's definition writes the
+    # mounted table's lifted carrier, a fact about names.
     test-lower-lazy-class-values = {
       expr =
         let
@@ -236,7 +238,7 @@ in
       expected = {
         names = [
           "description"
-          "includes"
+          "lambdas"
           "nixos"
         ];
         description = "d";

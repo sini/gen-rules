@@ -10,6 +10,7 @@
         "abnormality"
         "conditionalEdge"
         "defunctionalize"
+        "hasLiftOf"
         "lambdas"
         "lambdasMount"
         "mkApply"

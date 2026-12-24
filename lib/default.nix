@@ -50,7 +50,12 @@ let
   catalogue = import ./catalogue.nix { inherit T; };
 in
 {
-  inherit (loader) defunctionalize lambdas lambdasMount;
+  inherit (loader)
+    defunctionalize
+    lambdas
+    lambdasMount
+    hasLiftOf
+    ;
   inherit (walk) registrations;
   inherit (door) mkApply terminalSlots;
   inherit (catalogue) conditionalEdge abnormality;

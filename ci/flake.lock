@@ -311,6 +311,22 @@
         "type": "github"
       }
     },
+    "gen-delivery": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798063643,
+        "narHash": "sha256-lQSB2xQNa0DSKJE8QYEUwSHYcbLDxefck1468Q/Cfio=",
+        "owner": "sini",
+        "repo": "gen-delivery",
+        "rev": "4fccde50e9ee40ef575f5ae9c8d52d0b4639aed4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "sini",
+        "repo": "gen-delivery",
+        "type": "github"
+      }
+    },
     "gen-graph": {
       "inputs": {
         "gen-prelude": [
@@ -1374,6 +1390,7 @@
       "inputs": {
         "gen-algebra": "gen-algebra",
         "gen-aspects": "gen-aspects",
+        "gen-delivery": "gen-delivery",
         "gen-graph": "gen-graph_4",
         "gen-harness": "gen-harness",
         "gen-identity": "gen-identity_4",
