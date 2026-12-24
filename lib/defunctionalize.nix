@@ -330,6 +330,8 @@ let
     in
     if aspectPaths != [ ] && mount == null then
       throw "gen-rules.defunctionalize: `aspectPaths` is set and `cnf.aspectModules` holds no `lambdasMount`: a module function written at an aspect position would be carried unentered, and a closure in its result would reach gen-aspects unlowered (at a class key, delivered with its guard dropped). Mount gen-rules' registration table inside the aspect submodule: put `genRules.lambdasMount \"<name>\"` in `cnf.aspectModules`, and hand that one cnf to `mkAspectSchema`, `defunctionalize` and `mkApply`."
+    else if mount != null && aspectPaths == [ ] then
+      throw "gen-rules.defunctionalize: `cnf.aspectModules` holds a `lambdasMount` and `aspectPaths` is not set: the loader would lower no aspect position, and a closure written at one would reach gen-aspects unlowered, refused there as a context closure. Name the framework's aspect collections in `aspectPaths`, in this `defunctionalize` call: `aspectPaths = [ <path to each aspect collection> ]` (as `[ [ \"aspects\" ] ]`)."
     else if mount != null && !(aspects.mkIsModuleFn cnf ({ config, ... }: { })) then
       throw "gen-rules.defunctionalize: `cnf.aspectModules` mounts gen-rules' registration table, so a module function at an aspect position is handed to gen-aspects inside a `{ config, ... }:` module, and `config` is not in `cnf.moduleArgs`: gen-aspects would read that module as a context closure. Declare `config` in `cnf.moduleArgs` (the module system passes it to every module)."
     else if mount == null then

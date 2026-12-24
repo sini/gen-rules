@@ -517,6 +517,20 @@ in
       expectedError.msg = exactly "gen-rules.defunctionalize: `aspectPaths` is set and `cnf.aspectModules` holds no `lambdasMount`: a module function written at an aspect position would be carried unentered, and a closure in its result would reach gen-aspects unlowered (at a class key, delivered with its guard dropped). Mount gen-rules' registration table inside the aspect submodule: put `genRules.lambdasMount \"<name>\"` in `cnf.aspectModules`, and hand that one cnf to `mkAspectSchema`, `defunctionalize` and `mkApply`.";
     };
 
+    # The converse: the mount without `aspectPaths` lowers no aspect position, so a closure written at one
+    # would reach gen-aspects unlowered and be refused there with no name for the missing setting. The
+    # loader refuses by name. Its control, the same input with `aspectPaths` given, is in `./tests/s1.nix`.
+    test-a-mounted-loader-without-aspectPaths-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1.framework {
+            modules = [ { aspects.main.includes = [ s1.inner ]; } ];
+            withAspectPaths = false;
+          }).r.config.aspects.main
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: `cnf.aspectModules` holds a `lambdasMount` and `aspectPaths` is not set: the loader would lower no aspect position, and a closure written at one would reach gen-aspects unlowered, refused there as a context closure. Name the framework's aspect collections in `aspectPaths`, in this `defunctionalize` call: `aspectPaths = [ <path to each aspect collection> ]` (as `[ [ \"aspects\" ] ]`).";
+    };
+
     test-a-second-mount-is-refused-by-name = {
       expr = builtins.deepSeq (R.defunctionalize {
         cnf = {

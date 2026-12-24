@@ -126,7 +126,8 @@ abnormality defeats.
   one closure forces no other aspect's include condition; a load-time closure, whose record the root
   holds, reads only the tables its site names. Records found under one id unite by `==`, and differing
   ones are refused by name (`duplicate-registration`). A loader over aspect positions without the
-  mount is refused by name (`ci/tests/s1.nix`).
+  mount is refused by name (`ci/tests/s1.nix`), and so is a mounted loader given no `aspectPaths`
+  (`ci/tests-error.nix`).
 - **It does not serve a closure written in the result of a module function that a closure returned.**
   The door holds neither the module arguments that closure is created under nor a table to register
   it in, so it is refused by name when the module system applies the function. A result holding no

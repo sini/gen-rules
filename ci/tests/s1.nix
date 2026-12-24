@@ -162,6 +162,25 @@ in
       };
     };
 
+    # The control of the error plane's `aspectPaths` refusal: the one input, with the setting given,
+    # evaluates and registers its closure.
+    test-control-a-mounted-loader-given-aspectPaths-lowers-the-closure = {
+      expr =
+        let
+          f = framework {
+            modules = [ { aspects.main.includes = [ inner ]; } ];
+          };
+        in
+        {
+          registrations = builtins.length (registered f.r.config.lambdas);
+          guards = builtins.length (guardsIn f.r.config.aspects.main);
+        };
+      expected = {
+        registrations = 1;
+        guards = 1;
+      };
+    };
+
     test-registration-ids-come-from-the-written-position = {
       expr = {
         reorder = (ids [ (A true) (B true) C ] "main") == (ids [ C (B true) (A true) ] "main");

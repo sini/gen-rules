@@ -34,6 +34,9 @@ let
       modules,
       closed ? false,
       extra ? [ ],
+      # `false` omits `aspectPaths` from the loader call and changes nothing else: the setting's
+      # refusal and its control read the one input (`../../tests-error.nix`, `../s1.nix`).
+      withAspectPaths ? true,
     }:
     let
       cnf0 = {
@@ -46,13 +49,15 @@ let
       schema = aspects.mkAspectSchema cnf0;
       load =
         i:
-        R.defunctionalize {
-          cnf = cnf0;
-          inherit declared;
-          key = "s1:${toString i}";
-          lambdasPath = at;
-          aspectPaths = [ [ "aspects" ] ];
-        };
+        R.defunctionalize (
+          {
+            cnf = cnf0;
+            inherit declared;
+            key = "s1:${toString i}";
+            lambdasPath = at;
+          }
+          // (if withAspectPaths then { aspectPaths = [ [ "aspects" ] ]; } else { })
+        );
       r = merge.evalModuleTree { } (
         [
           { options.schema = schema.schemaOption; }
