@@ -7,7 +7,8 @@
 #   includes   a wrapped `includes` definition (`attrsAt` hands it to its own step)
 #   above      a wrapper above a declared aspect or rule path (`descend`)
 #   class      a wrapped closure at a class key: lifted, its `mkIf` riding on the class value in the node
-#   door       a wrapper in the door's output: the scope position is an address into the output
+#   door       a wrapper in the door's output: the scope position is an address into the output; a
+#              whole-body `mkMerge`/`mkOverride`/`mkOrder` output is refused (`whole-body-wrapper`)
 #   semantics  priority and order are gen-merge's, read off plain elements as the control
 {
   genRules,
@@ -50,11 +51,17 @@ let
       f = framework { modules = [ (inc [ ({ thimble, ... }: out) ]) ]; };
       o = f.fire ctx (builtins.head (guardsIn f.r.config.aspects.main));
       body = if o ? _type then o.content or (builtins.head o.contents) else o;
-      list = if body.includes ? _type then body.includes.content else body.includes;
+      list =
+        if !(body.includes ? _type) then
+          body.includes
+        else
+          body.includes.content or (builtins.head body.includes.contents);
     in
     # the door fires the nested nodes it reaches through the scope positions; one it did not reach
     # stays a guard
     map (x: if m.isGuard x then "unreached" else x.description) list;
+  # a value whose forcing throws (catchably)
+  refuses = v: !(builtins.tryEval (builtins.deepSeq v true)).success;
   coordClass = { bobbin, pkgs, ... }: { marker = "delivered"; };
   # a fired node's class value read as gen-aspects' class option reads it (`nullOr deferredModule`,
   # which discharges a class-key `mkIf` on the definition), then its marker; `none` when it delivers
@@ -481,20 +488,38 @@ in
         plain = doorOut { includes = [ inner2 ]; };
         includesIf = doorOut { includes = merge.mkIf true [ inner2 ]; };
         wholeIf = doorOut (merge.mkIf true { includes = [ inner2 ]; });
-        wholeMerge = doorOut (merge.mkMerge [ { includes = [ inner2 ]; } ]);
+        # an `mkMerge` under the key: `contents` is a step the address takes
+        includesMerge = doorOut { includes = merge.mkMerge [ [ inner2 ] ]; };
         # `order` steps `"content"` too, a step gen-merge's `dischargePropertiesAt` does not take
         includesBefore = doorOut { includes = merge.mkBefore [ inner2 ]; };
         includesForce = doorOut { includes = merge.mkForce [ inner2 ]; };
-        wholeForce = doorOut (merge.mkForce { includes = [ inner2 ]; });
       };
       expected = {
         plain = [ "B-b" ];
         includesIf = [ "B-b" ];
         wholeIf = [ "B-b" ];
-        wholeMerge = [ "B-b" ];
+        includesMerge = [ "B-b" ];
         includesBefore = [ "B-b" ];
         includesForce = [ "B-b" ];
-        wholeForce = [ "B-b" ];
+      };
+    };
+
+    # A whole-body `mkMerge`, `mkOverride` or `mkOrder` as the door's output is no address: a guard
+    # does not distribute over it, so gen-aspects refuses it (`whole-body-wrapper`, whose message
+    # `../tests-error.nix` pins). The same wrapper under a key is served (above); a whole-body `mkIf`
+    # folds into the condition and is served (`wholeIf`, above, and the control here).
+    test-a-whole-body-wrapper-as-the-door-output-is-refused = {
+      expr = {
+        wholeMerge = refuses (doorOut (merge.mkMerge [ { includes = [ inner2 ]; } ]));
+        wholeForce = refuses (doorOut (merge.mkForce { includes = [ inner2 ]; }));
+        wholeBefore = refuses (doorOut (merge.mkBefore { includes = [ inner2 ]; }));
+        wholeIf = refuses (doorOut (merge.mkIf true { includes = [ inner2 ]; }));
+      };
+      expected = {
+        wholeMerge = true;
+        wholeForce = true;
+        wholeBefore = true;
+        wholeIf = false;
       };
     };
   };
