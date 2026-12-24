@@ -435,6 +435,17 @@ in
       expectedError.msg = genPrelude.escapeRegex "gen-rules.lambdasMount: `lambdas` holds records under [";
     };
 
+    # A record written by hand into the root table, under its identifier: refused by the names, whenever the
+    # table is read.
+    test-a-hand-written-root-record-is-refused-by-name = {
+      expr =
+        s1.registered
+          (s1.framework {
+            modules = [ { imports = [ { config.lambdas.x.fn = 1; } ]; } ];
+          }).r.config.lambdas;
+      expectedError.msg = exactly "gen-rules.lambdas: the registration table holds [\"x\"], which gen-rules' loader did not file: it holds one table of records per declaration site. Write the closure at an aspect or rule position, and the loader registers it.";
+    };
+
     # The same record naming its own key: the mark is a well-formedness check, not provenance (anyone
     # can write it), so the mount admits it, and the enumerator, uniting the records
     # under one id by the door's `==`, refuses the differing pair by name.

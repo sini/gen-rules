@@ -46,9 +46,10 @@ hub applies it through `gen/lib/hubSubstrate.nix`.
 | write a conditional edge / an abnormality | `conditionalEdge`, `abnormality` | `lib/catalogue.nix`       |
 
 Internal: `lib/walk.nix`, the one traversal shared by the loader and the door. It returns
-`{ value; found; bad; }`, three lazy fields over one child walk. It also holds the R4/R8 pattern
-reader, `patternOf`, walk's four-kind policy over `prelude.patternOf`; the library calls `builtins.toXML`
-nowhere (`ci/tests/purity.nix`).
+`{ value; found; bad; }`, three lazy fields over one child walk (`homes` too at an aspect
+collection: each aspect's `found` under its own position, from which the root's table per aspect is
+made). It also holds the R4/R8 pattern reader, `patternOf`, walk's four-kind policy over
+`prelude.patternOf`; the library calls `builtins.toXML` nowhere (`ci/tests/purity.nix`).
 
 ## Entry points by task
 

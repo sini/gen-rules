@@ -105,8 +105,9 @@ let
   jstrs = "(${jstr}(,${jstr})*)?";
   jreads = "(null|\\[${jstrs}])";
   rxDeclared = "[{]\"declared\":[{]\"reads\":${jreads},\"site\":${jstr}[}][}]";
-  # a declared site, `siteOf`'s encoding: the module key, then the position
-  rxSite = "\\[${jstr},\\[(${jseg}(,${jseg})*)?]]";
+  # a declared site, `siteOf`'s encoding: the module key's JSON text, of any kind, then the position. The
+  # cut is unique: a position is a flat list that runs to the end of the site.
+  rxSite = "\\[(.*),(\\[(${jseg}(,${jseg})*)?])]";
   rxNested = "[{]\"nested\":[{]\"outer\":${jstr},\"position\":\\[(${jseg}(,${jseg})*)?],\"reads\":${jreads},\"sources\":[{](${jstr}:${jstr}(,${jstr}:${jstr})*)?[}][}][}]";
   decode =
     id:
@@ -146,6 +147,30 @@ let
       plan ? null,
     }:
     let
+      # The root's records under a declared identifier, from the tables a prefix of its site names, so no
+      # other aspect's table is opened; a record held under the identifier itself unites with them.
+      rootRecords =
+        id: siteKeys:
+        (if lambdas ? ${id} then [ lambdas.${id} ] else [ ])
+        ++ concatMap (
+          k: if lambdas ? ${k} && lambdas.${k} ? ${id} then [ lambdas.${k}.${id} ] else [ ]
+        ) siteKeys;
+      # a declared site's module key, as its JSON text, and its position; no position where it is not `siteOf`'s encoding
+      sitePartsOf =
+        d:
+        let
+          m = match rxSite d.declared.site;
+        in
+        if m != null then
+          [
+            (head m)
+            (fromJSON (builtins.elemAt m 1))
+          ]
+        else
+          [
+            ""
+            [ ]
+          ];
       # THE PLANNED DOMAIN: `plan = { body; at = [ { context; sources; } ]; }`, the value the framework fires.
       # Root ids from the admitted body's door clauses; one memo per root, keyed by the root's RECEIVED source
       # projection. A row whose key cannot be formed (a throw, or outside refId's domain) is unplanned, so an
@@ -153,7 +178,7 @@ let
       recvNames =
         rid:
         let
-          p0 = W.patternOf lambdas.${rid}.fn;
+          p0 = W.patternOf planRegs.${rid}.fn;
         in
         if p0.kind == "formals" then
           attrNames p0.formals
@@ -175,17 +200,33 @@ let
           };
         in
         if chk ? left then null else builtins.toJSON s0;
+      # the root's record of each closure the plan's body names, `null` where it holds none
+      planRegs =
+        genAttrs
+          (map (c: c.body.id) (
+            filter (c: isAttrs c && c ? body && (c.body.__bodyTerm or null) == "Ref") plan.body.clauses
+          ))
+          (
+            rid:
+            let
+              d = decode rid;
+              site = sitePartsOf d;
+              rs = rootRecords rid (
+                if d ? declared then W.siteKeys (head site) (W.prefixKeys (builtins.elemAt site 1)) else [ ]
+              );
+            in
+            if rs == [ ] then null else head rs
+          );
       planIds =
         if plan == null then
           [ ]
         else
-          filter
-            (rid: lambdas ? ${rid} && isAttrs lambdas.${rid}.codomain && slotsOf lambdas.${rid}.codomain != [ ])
-            (
-              map (c: c.body.id) (
-                filter (c: isAttrs c && c ? body && (c.body.__bodyTerm or null) == "Ref") plan.body.clauses
-              )
-            );
+          filter (
+            rid:
+            planRegs.${rid} != null
+            && isAttrs planRegs.${rid}.codomain
+            && slotsOf planRegs.${rid}.codomain != [ ]
+          ) (attrNames planRegs);
       # a node: the public result of one call, plus its private sidecar of nested nodes
       node =
         slots: call:
@@ -215,7 +256,7 @@ let
           value =
             let
               names = recvNames rid;
-              rslots = slotsOf lambdas.${rid}.codomain;
+              rslots = slotsOf planRegs.${rid}.codomain;
             in
             {
               inherit names;
@@ -462,8 +503,6 @@ let
             n = if (call.args or null) != null then null else memoNode call.id call.sources;
           in
           if n != null then n.res else compute call
-        else if lambdas ? ${call.id} then
-          compute call
         else
           let
             dd = decode call.id;
@@ -529,12 +568,11 @@ let
           # result, in the table of the aspect the module system applied it in, read along its site
           # (S1 arm (a)). Both are read on every lookup, so a record on the closure's own position is
           # read even when the root holds the id, along only the tables its site names
-          sitePos =
-            let
-              s = root.declared.site;
-            in
-            if match rxSite s != null then builtins.elemAt (fromJSON s) 1 else [ ];
-          collections = filter (k: lambdas ? ${k}) (W.prefixKeys sitePos);
+          site = sitePartsOf root;
+          sitePos = builtins.elemAt site 1;
+          prefixes = W.prefixKeys sitePos;
+          atRoot = rootRecords rootId (W.siteKeys (head site) prefixes);
+          collections = filter (k: lambdas ? ${k}) prefixes;
           held =
             if collections == [ ] || W.mountsOf cnf == [ ] then
               [ ]
@@ -542,12 +580,12 @@ let
               let
                 c = fromJSON (head collections);
               in
-              W.tableAtOf (lambdas ? ${rootId}) lambdas.${head collections} (builtins.genList (
+              W.tableAtOf (atRoot != [ ]) lambdas.${head collections} (builtins.genList (
                 i: builtins.elemAt sitePos (i + builtins.length c)
               ) (builtins.length sitePos - builtins.length c)) rootId;
           # the root's record and the tables reached unite as one merge: one record, equal records, or
           # a refusal
-          reached = (if lambdas ? ${rootId} then [ lambdas.${rootId} ] else [ ]) ++ held;
+          reached = atRoot ++ held;
           conflicting = builtins.any (h: h != head reached) reached;
           reg = if reached == [ ] || conflicting then null else head reached;
           # The nested node's recovered context: the outer's received coordinates by their sources.

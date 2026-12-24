@@ -168,6 +168,7 @@ let
         value = v // {
           contents = map (w: w.value) ws;
         };
+        homes = concatLists (map (w: w.homes or [ ]) ws);
       }
     else
       leaf v;
@@ -177,6 +178,31 @@ let
   addressKey = p: builtins.unsafeDiscardStringContext (builtins.toJSON p);
   # the address of every proper prefix of a position, shortest first
   prefixKeys = pos: genList (i: addressKey (genList (j: elemAt pos j) (i + 1))) (length pos);
+  # the sites (`siteOf`) a closure's table can stand under, from its module key's JSON text and its position's
+  # `prefixKeys`: a rule path may be the configuration's own root, the empty position
+  siteKeys = key: prefixes: map (a: "[${key},${a}]") ([ "[]" ] ++ prefixes);
+  # a root key is an address, a JSON array: a site ends in its position, an array; a collection's
+  # address ends in a name
+  isAddress = k: builtins.substring 0 1 k == "[";
+  isSite = k: isAddress k && builtins.substring (builtins.stringLength k - 2) 2 k == "]]";
+  # whether an identifier names a closure written under a site: its own site, spelled inside it as a JSON
+  # string, opens with that site's key and position. An unescaped `"site":` stands in an identifier once.
+  filedUnder =
+    site:
+    let
+      open = builtins.toJSON (builtins.substring 0 (builtins.stringLength site - 2) site);
+      needle = "\"site\":" + builtins.substring 0 (builtins.stringLength open - 1) open;
+      needles =
+        if builtins.substring (builtins.stringLength site - 3) 3 site == "[]]" then
+          [ needle ]
+        else
+          [
+            (needle + ",")
+            (needle + "]")
+          ];
+      blanks = map (_: "") needles;
+    in
+    id: builtins.replaceStrings needles blanks id != id;
 
   # The root's view of an aspect collection, keyed like it, every field lazy and built once per
   # evaluation, so lookups share it. An aspect's view holds its own table, the views of its nested
@@ -337,15 +363,14 @@ let
     else
       coerced (length reached - 1);
 
-  # Every identifier a root table registers (the `lambdas` the framework reads): the loader's records at
-  # the root, and every record in every aspect table the root's collections reach, once each. An
+  # Every identifier a root table registers (the `lambdas` the framework reads): the loader's records in
+  # the root's site tables, and every record in every aspect table the root's collections reach, once each. An
   # instrument's read, never the door's: it forces every aspect, and so every condition on the way.
   # The records under one identifier unite by the door's rule (`==`), and differing ones are refused by
   # name: a record that names its own key passes the mount's check, so this is where it is caught.
   registrations =
     l:
     let
-      isAddress = k: builtins.substring 0 1 k == "[";
       ids =
         v:
         map (k: {
@@ -355,11 +380,12 @@ let
         ++ concatLists (map ids (v.includes.views ++ filter (x: x != null) (builtins.attrValues v.keys)));
       inTables = concatLists (
         map (k: concatLists (map ids (filter (x: x != null) (builtins.attrValues l.${k})))) (
-          filter isAddress (attrNames l)
+          filter (k: isAddress k && !(isSite k)) (attrNames l)
         )
       );
       byId = builtins.zipAttrsWith (_: rs: rs) (
-        map (k: { ${k} = l.${k}; }) (filter (k: !(isAddress k)) (attrNames l))
+        map (k: l.${k}) (filter isSite (attrNames l))
+        ++ map (k: { ${k} = l.${k}; }) (filter (k: !(isAddress k)) (attrNames l))
         ++ map (p: { ${p.name} = p.value; }) inTables
       );
       dup = filter (k: builtins.any (r: r != head byId.${k}) byId.${k}) (attrNames byId);
@@ -469,7 +495,8 @@ let
           leaf v;
 
       # An aspect COLLECTION (the loader's aspect paths): each key names an aspect, so it is never
-      # classified as a class key, `includes` or the mounted table; that happens at a node only.
+      # classified as a class key, `includes` or the mounted table; that happens at a node only. `homes`
+      # holds each aspect's closures under its own position, so listing them reads names and no aspect.
       collectionAt =
         pos: v:
         if isAttrs v && v ? _type then
@@ -478,7 +505,14 @@ let
           let
             ws = mapAttrs (n: aspectAt (pos ++ [ n ])) v;
           in
-          combine (builtins.attrValues ws) // { value = mapAttrs (_: w: w.value) ws; }
+          combine (builtins.attrValues ws)
+          // {
+            value = mapAttrs (_: w: w.value) ws;
+            homes = map (n: {
+              pos = pos ++ [ n ];
+              inherit (ws.${n}) found;
+            }) (attrNames ws);
+          }
         else
           leaf v;
 
@@ -787,6 +821,10 @@ in
     walk
     addressKey
     prefixKeys
+    siteKeys
+    isAddress
+    isSite
+    filedUnder
     viewOf
     tableAt
     tableAtOf

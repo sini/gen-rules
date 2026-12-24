@@ -13,6 +13,7 @@ let
   W = walk;
   inherit (builtins)
     attrNames
+    concatMap
     elemAt
     foldl'
     genList
@@ -27,14 +28,42 @@ let
     tail
     toJSON
     unsafeDiscardStringContext
+    zipAttrsWith
     ;
 
+  # One table of records, merged identifier by identifier.
+  records = merge.lazyAttrsOf merge.raw;
+
   # The registration table: an option gen-rules declares and the framework mounts at a path of its
-  # choosing (design Section 3 (c)). Lazy: a lookup of `r` forces the table along `r` only.
+  # choosing (design Section 3 (c)). It holds one table for each aspect and each rule path a module
+  # defines, under that place's site (`siteOf`), a prefix of the site its identifiers name. The keys are
+  # names, so a lookup of `r` opens the table of the aspect `r` was written in and no other.
   lambdas = merge.mkOption {
-    type = merge.lazyAttrsOf merge.raw;
+    type = merge.lazyAttrsOf records;
     default = { };
-    description = "registered lambdas: registration identifier -> { fn; codomain; }";
+    description = "registered lambdas: declaration site -> registration identifier -> { id; fn; codomain; }";
+    # The loader files every record under the site its identifier names, and only the loader writes here.
+    # A name that is no site or collection is refused whenever the table is read, by names alone; a record
+    # filed under a site it was not written at, when that site's table is.
+    apply =
+      t:
+      let
+        stray = builtins.filter (k: !(W.isAddress k)) (attrNames t);
+      in
+      if stray != [ ] then
+        throw "gen-rules.lambdas: the registration table holds ${toJSON stray}, which gen-rules' loader did not file: it holds one table of records per declaration site. Write the closure at an aspect or rule position, and the loader registers it."
+      else
+        mapAttrs (
+          site: rs:
+          let
+            misfiled = builtins.filter (id: !(filed id)) (attrNames rs);
+            filed = W.filedUnder site;
+          in
+          if W.isSite site && misfiled != [ ] then
+            throw "gen-rules.lambdas: the table of ${site} holds ${toJSON misfiled}, whose identifiers name no closure written there. Write the closure at an aspect or rule position, and the loader registers it."
+          else
+            rs
+        ) t;
   };
 
   # `site` is the closure's declaration identity under the declaration key rule: the module's key, then the
@@ -46,6 +75,20 @@ let
       key
       pos
     ]);
+  # The kinds of module key that read as text: a string (or what coerces to one) and an integer. gen-merge
+  # takes other kinds too; a site holds any key as its JSON text, where `1` and `"1"` never meet, and a
+  # message prints a key of another kind as that text.
+  isKey =
+    k:
+    builtins.isString k || builtins.isInt k || isPath k || isAttrs k && (k ? __toString || k ? outPath);
+  whereOf =
+    key:
+    if builtins.isInt key then
+      toString key
+    else if isKey key then
+      key
+    else
+      toJSON key;
   idOf =
     key: pos: p:
     let
@@ -144,7 +187,7 @@ let
         k:
         {
           inherit cnf declared;
-          where = k;
+          where = whereOf k;
           idOf = idOf k;
           node =
             condition: ref: _:
@@ -219,7 +262,7 @@ let
       };
       ruleMode = k: contract: {
         inherit cnf declared;
-        where = k;
+        where = whereOf k;
         idOf = idOf k;
         node = condition: ref: _: {
           when = condition;
@@ -262,31 +305,65 @@ let
             in
             {
               inherit (w) value;
-              found = acc.found ++ map (x: x // { codomain = "guard"; }) w.found;
-              bad = acc.bad ++ w.bad;
+              homes =
+                acc.homes
+                ++ map (h: h // { codomain = "guard"; }) (
+                  if at.entry == "aspectAt" then [ { inherit (w) found; } ] else w.homes or [ ]
+                );
             };
           stepRule =
             acc: r:
             let
-              w = descend [ ] r.path acc.value (pre: v: rulesAt (ruleMode k r.contract) (pre ++ r.path) v);
+              w = descend [ ] r.path acc.value (
+                pre: v:
+                let
+                  pos = pre ++ r.path;
+                  ruled = rulesAt (ruleMode k r.contract) pos v;
+                in
+                {
+                  # naming the table reads no rule
+                  inherit (ruled) value found bad;
+                  homes = [
+                    {
+                      inherit pos;
+                      inherit (ruled) found;
+                    }
+                  ];
+                }
+              );
             in
             {
               inherit (w) value;
-              found = acc.found ++ map (x: x // { codomain = r.contract; }) w.found;
-              bad = acc.bad ++ w.bad;
+              homes = acc.homes ++ map (h: h // { codomain = r.contract; }) (w.homes or [ ]);
             };
-          afterAspects = foldl' step (W.leaf c) aspectSteps;
+          afterAspects = foldl' step {
+            value = c;
+            homes = [ ];
+          } aspectSteps;
           done = foldl' stepRule afterAspects at.rulePaths;
-          regs = listToAttrs (
-            map (x: {
-              name = x.id;
-              # the record names the identifier it is registered under, the mark of the loader's own
-              # records that an aspect table admits (`lambdasMount`)
-              value = {
-                inherit (x) id fn codomain;
-              };
-            }) done.found
-          );
+          recordsOf =
+            hs:
+            listToAttrs (
+              concatMap (
+                h:
+                map (x: {
+                  name = x.id;
+                  # the record names the identifier it is registered under, the mark of the loader's own
+                  # records that an aspect table admits (`lambdasMount`)
+                  value = {
+                    inherit (x) id fn;
+                    inherit (h) codomain;
+                  };
+                }) h.found
+              ) hs
+            );
+          # the result of a module function registers in the one table of the aspect it is applied in; the
+          # root holds a table per place
+          regs =
+            if at.entry == "aspectAt" then
+              recordsOf done.homes
+            else
+              zipAttrsWith (_: recordsOf) (map (h: { ${siteOf k h.pos} = h; }) done.homes);
         in
         (merge.mkMerge [
           done.value
@@ -320,7 +397,18 @@ let
               let
                 x = elemAt (m.imports or [ ]) i;
               in
-              lowerModule at (if isPath x then toString x else "${k'}${anonImport}${toString i}") x
+              lowerModule at (
+                if isPath x then
+                  toString x
+                else if builtins.isInt k' || !(isKey k') then
+                  # no string to extend, and `1` must not meet `"1"`: the parent's key beside the index
+                  [
+                    k'
+                    "${anonImport}${toString i}"
+                  ]
+                else
+                  "${k'}${anonImport}${toString i}"
+              ) x
             ) (length (m.imports or [ ]));
           }
         else if isAttrs m then
@@ -350,7 +438,9 @@ let
   lambdasMount = name: {
     key = W.mountKey;
     options.${name} = merge.mkOption {
-      inherit (lambdas) type default description;
+      type = records;
+      default = { };
+      description = "registered lambdas: registration identifier -> { id; fn; codomain; }";
       apply =
         t:
         let

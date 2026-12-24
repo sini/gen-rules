@@ -144,6 +144,80 @@ in
       };
     };
 
+    # A rule path has a table of its own, named without reading its rules, so rules that throw hide no
+    # aspect's closure. RED: one table for both, or a rule path's table named by walking its rules.
+    test-lower-throwing-rules-hide-no-aspects-closure = {
+      expr =
+        let
+          f = fx [
+            {
+              fw.aspects.a = tuck;
+              fw.rules = throw "rules";
+            }
+          ];
+        in
+        throws (f.fire ctx srcs (f.node "a"));
+      expected = false;
+    };
+
+    # Rules at the configuration's own root: the rule path is empty, so its table stands under the empty
+    # position. RED: a door that tries only the non-empty prefixes of a site answers `unregistered`.
+    test-lower-rules-at-the-configurations-root-fire =
+      let
+        contract = {
+          emits = [ "tuck" ];
+          binds = null;
+          suppresses = [ ];
+        };
+        codes =
+          m:
+          let
+            c =
+              (w.merge.evalModuleTree { } [
+                {
+                  options.r1 = w.merge.mkOption { type = w.merge.raw; };
+                  options.lambdas = genRules.lambdas;
+                }
+                (genRules.defunctionalize {
+                  cnf = w.cnfOf w.D;
+                  declared = w.D;
+                  key = "root";
+                  lambdasPath = [ "lambdas" ];
+                  rulePaths = [
+                    {
+                      path = [ ];
+                      inherit contract;
+                    }
+                  ];
+                } m)
+              ]).config;
+            r =
+              genRules.mkApply
+                {
+                  inherit (c) lambdas;
+                  cnf = w.cnfOf w.D;
+                  declared = w.D;
+                }
+                {
+                  inherit (c.r1.body) id;
+                  context = ctx;
+                  sources = srcs;
+                };
+          in
+          r.left.code or r.right.output;
+        r1 = { thimble, ... }: [ ];
+      in
+      {
+        expr = {
+          plain = codes { inherit r1; };
+          merged = codes (w.merge.mkMerge [ { inherit r1; } ]);
+        };
+        expected = {
+          plain = [ ];
+          merged = [ ];
+        };
+      };
+
     # One closure text at two positions: two identifiers, two registrations. Reds when the site drops
     # the position.
     test-lower-twin-sites-distinct = {

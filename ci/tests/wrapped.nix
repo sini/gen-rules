@@ -188,18 +188,30 @@ in
                 } mod).imports
                 0;
           in
-          builtins.length (builtins.attrNames (builtins.elemAt lowered.config.contents 1).lambdas);
+          # the records of every site's table
+          builtins.length (
+            builtins.concatMap builtins.attrNames (
+              builtins.attrValues (builtins.elemAt lowered.config.contents 1).lambdas
+            )
+          );
         never = throw "condition forced";
       in
       {
         expr = {
           includes = lowerRegs { config.aspects.main.includes = merge.mkIf never [ inner ]; };
           above = lowerRegs { config = merge.mkIf never { aspects.main.includes = [ inner ]; }; };
+          collection = lowerRegs {
+            config.aspects = merge.mkMerge [
+              { main.includes = [ inner ]; }
+              (merge.mkIf never { main.includes = [ inner ]; })
+            ];
+          };
           class = lowerRegs { config.aspects.main.nixos = merge.mkIf never ({ bobbin, pkgs, ... }: { }); };
         };
         expected = {
           includes = 1;
           above = 1;
+          collection = 2;
           class = 1;
         };
       };

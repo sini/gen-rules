@@ -513,6 +513,357 @@ in
         };
       };
 
+    # The root holds one table per aspect, so an aspect that throws hides no other aspect's closure: not in
+    # its own module, not in another. Its own closures and the enumerator, which reads every table, throw.
+    # RED: one table for all aspects, whose names walk them all.
+    test-a-throwing-aspect-hides-no-other-aspects-closure =
+      let
+        beside =
+          z:
+          let
+            f = framework {
+              modules = [
+                {
+                  aspects = {
+                    main.includes = [ inner ];
+                  }
+                  // z;
+                }
+              ];
+            };
+          in
+          if w.throws (fired f) then "THROWS" else fired f;
+        fired = f: map (n: (f.fire ctx n).description) (guardsIn f.r.config.aspects.main);
+        apart = framework {
+          modules = [
+            { aspects.main.includes = [ inner ]; }
+            { aspects.z = throw "z"; }
+          ];
+        };
+      in
+      {
+        expr = {
+          list = beside { z.includes = throw "z"; };
+          element = beside { z.includes = [ (throw "z") ]; };
+          whole = beside { z = throw "z"; };
+          class = beside { z.nixos = throw "z"; };
+          otherModule = if w.throws (fired apart) then "THROWS" else fired apart;
+          itself = beside { main.includes = throw "main"; };
+          enumerator = w.throws (registered apart.r.config.lambdas);
+        };
+        expected = {
+          list = [ "T-x" ];
+          element = [ "T-x" ];
+          whole = [ "T-x" ];
+          class = [ "T-x" ];
+          otherModule = [ "T-x" ];
+          itself = "THROWS";
+          enumerator = true;
+        };
+      };
+
+    # The root's names are read while an aspect it registers is being built. RED: one table for all aspects
+    # aborts with an infinite recursion `tryEval` does not catch.
+    test-the-root-table-is-named-while-an-aspect-is-built = {
+      expr =
+        (run {
+          modules = [
+            (
+              { config, ... }:
+              {
+                aspects.main.includes = if config.lambdas ? none then [ ] else [ inner ];
+              }
+            )
+          ];
+        }).fired;
+      expected = [ { description = "T-x"; } ];
+    };
+
+    # Two modules under one loader key write one aspect at two positions: their tables unite record by
+    # record. RED: a root whose tables are `raw` compares the two whole and refuses them.
+    test-two-modules-under-one-key-unite-in-one-aspects-table = {
+      expr =
+        let
+          f = framework {
+            modules = [
+              { aspects.main.includes = [ inner ]; }
+              {
+                key = "s1:0";
+                config.aspects.main.nixos = { bobbin, ... }: { marker = "c-${bobbin}"; };
+              }
+            ];
+          };
+        in
+        builtins.length (registered f.r.config.lambdas);
+      expected = 2;
+    };
+
+    # A closure fires whatever key its module has, and `1` is not `"1"`. RED: a door that reads only a
+    # string key out of a site answers `unregistered` for every other kind.
+    test-a-closure-fires-under-every-kind-of-module-key =
+      let
+        T-y = { thimble, ... }: { description = "Y-${thimble}"; };
+        f =
+          key:
+          framework {
+            modules = [
+              {
+                inherit key;
+                config.aspects.main.includes = [ inner ];
+              }
+              { aspects.side.includes = [ T-y ]; }
+              # a module without a closure, under another key
+              {
+                key = 2.5;
+                config.aspects.plain.description = "plain";
+              }
+            ];
+          };
+        fire =
+          name: g:
+          let
+            v = map (n: (g.fire ctx n).description) (guardsIn g.r.config.aspects.${name});
+          in
+          if w.throws v then "THROWS" else v;
+        arm = key: {
+          main = fire "main" (f key);
+          side = fire "side" (f key);
+          ids =
+            if w.throws (registered (f key).r.config.lambdas) then
+              "THROWS"
+            else
+              builtins.length (registered (f key).r.config.lambdas);
+        };
+        served = {
+          main = [ "T-x" ];
+          side = [ "Y-x" ];
+          ids = 2;
+        };
+        idOf = key: (builtins.head (guardsIn (f key).r.config.aspects.main)).body.id;
+      in
+      {
+        expr = {
+          string = arm "1";
+          integer = arm 1;
+          negative = arm (-1);
+          path = arm ./s1.nix;
+          float = arm 1.5;
+          list = arm [
+            "h"
+            "x"
+          ];
+          null = arm null;
+          bool = arm true;
+          apart = idOf 1 != idOf "1";
+        };
+        expected = {
+          string = served;
+          integer = served;
+          negative = served;
+          path = served;
+          float = served;
+          list = served;
+          null = served;
+          bool = served;
+          apart = true;
+        };
+      };
+
+    # Two inline imports of a module whose key is an integer write one aspect at the same position: each
+    # has a site of its own, by its index, so both closures fire. RED: a site without the index refuses
+    # the two as one identifier with two records.
+    test-inline-imports-under-an-integer-key-keep-separate-sites = {
+      expr =
+        let
+          f = framework {
+            modules = [
+              {
+                key = 1;
+                imports = [
+                  { aspects.main.includes = [ inner ]; }
+                  { aspects.main.includes = [ ({ thimble, ... }: { description = "Y-${thimble}"; }) ]; }
+                ];
+              }
+            ];
+          };
+        in
+        {
+          fired = builtins.sort builtins.lessThan (
+            map (n: (f.fire ctx n).description) (guardsIn f.r.config.aspects.main)
+          );
+          ids = builtins.length (registered f.r.config.lambdas);
+        };
+      expected = {
+        fired = [
+          "T-x"
+          "Y-x"
+        ];
+        ids = 2;
+      };
+    };
+
+    # Records written by hand into the root are refused whenever the table is read, also by a lookup of
+    # another aspect's closure: by the names, so on every evaluator alike. RED: a root that merges them
+    # field by field serves two halves as one record, and an evaluator that compares functions by their
+    # lambda (Lix) lists two that differ.
+    test-hand-written-root-records-are-refused-by-every-read =
+      let
+        id =
+          (builtins.head (
+            guardsIn (framework { modules = [ { aspects.main.includes = [ inner ]; } ]; }).r.config.aspects.main
+          )).body.id;
+        rec1 = {
+          inherit id;
+          fn = inner;
+          codomain = "guard";
+        };
+        other = { thimble, ... }: { description = "other-${thimble}"; };
+        reads =
+          rs:
+          let
+            f = framework {
+              modules = [
+                { aspects.side.includes = [ inner ]; }
+              ]
+              ++ map (r: { imports = [ { config.lambdas.${id} = r; } ]; }) rs;
+            };
+          in
+          {
+            ids = w.throws (registered f.r.config.lambdas);
+            itself = w.throws (
+              f.door {
+                inherit id;
+                context = ctx;
+                sources = srcs;
+              }
+            );
+            anotherAspect = w.throws (f.fire ctx (builtins.head (guardsIn f.r.config.aspects.side)));
+          };
+        refused = {
+          ids = true;
+          itself = true;
+          anotherAspect = true;
+        };
+      in
+      {
+        expr = {
+          none = reads [ ];
+          halves = reads [
+            {
+              inherit id;
+              fn = inner;
+            }
+            {
+              inherit id;
+              codomain = "guard";
+            }
+          ];
+          functions = reads [
+            rec1
+            (rec1 // { fn = other; })
+          ];
+          functionsAndCodomains = reads [
+            rec1
+            {
+              inherit id;
+              fn = other;
+              codomain = "rule";
+            }
+          ];
+          extraField = reads [
+            (rec1 // { note = 1; })
+            (rec1 // { note = 2; })
+          ];
+        };
+        expected = {
+          none = {
+            ids = false;
+            itself = false;
+            anotherAspect = false;
+          };
+          halves = refused;
+          functions = refused;
+          functionsAndCodomains = refused;
+          extraField = refused;
+        };
+      };
+
+    # A record filed by hand under a site it was not written at is refused when that site's table is read,
+    # by a lookup there or by the enumerator. A lookup elsewhere never opens it. One that contradicts the
+    # loader's own record at its right site is refused at the same two reads.
+    test-a-record-under-another-site-is-refused-where-it-stands =
+      let
+        site = builtins.toJSON [
+          "s1:0"
+          [
+            "aspects"
+            "side"
+          ]
+        ];
+        idAt =
+          name:
+          builtins.toJSON {
+            declared = {
+              reads = [ "thimble" ];
+              site = builtins.toJSON [
+                "s1:0"
+                [
+                  "aspects"
+                  name
+                  "includes"
+                  0
+                ]
+              ];
+            };
+          };
+        at =
+          name:
+          framework {
+            modules = [
+              {
+                aspects.main.includes = [ inner ];
+                aspects.side.includes = [ inner ];
+              }
+              {
+                imports = [
+                  {
+                    config.lambdas.${site}.${idAt name} = {
+                      id = idAt name;
+                      fn = { thimble, ... }: { description = "other-${thimble}"; };
+                      codomain = "guard";
+                    };
+                  }
+                ];
+              }
+            ];
+          };
+        reads =
+          f:
+          let
+            fire = name: w.throws (f.fire ctx (builtins.head (guardsIn f.r.config.aspects.${name})));
+          in
+          {
+            there = fire "side";
+            elsewhere = fire "main";
+            enumerator = w.throws (registered f.r.config.lambdas);
+          };
+        refused = {
+          there = true;
+          elsewhere = false;
+          enumerator = true;
+        };
+      in
+      {
+        expr = {
+          misfiled = reads (at "main");
+          contradicts = reads (at "side");
+        };
+        expected = {
+          misfiled = refused;
+          contradicts = refused;
+        };
+      };
+
     # gen-aspects coerces a module function written beside a second definition of its aspect into an
     # element of that aspect's `includes` (T4, `../../lib/walk.nix` `tableAt`), so its closures register
     # in the element's table while their sites read the aspect. The door finds them there, for a class
