@@ -826,5 +826,41 @@ in
         }
       ]
   )
+  # A whole-body `mkMerge`, `mkOverride` or `mkOrder` as a door's output is refused by gen-aspects
+  # by name: a guard does not distribute over it (`./tests/wrapped.nix` asserts that it refuses, and
+  # that the same wrapper under a key is an address).
+  // builtins.listToAttrs (
+    map
+      (c: {
+        name = "test-a-whole-body-${c.ctor}-as-a-door-output-is-refused-by-name";
+        value = {
+          expr =
+            let
+              f = s1.framework {
+                modules = [ { aspects.main.includes = [ ({ thimble, ... }: c.wrap) ]; } ];
+              };
+            in
+            builtins.deepSeq (f.fire s1.ctx (builtins.head (s1.guardsIn f.r.config.aspects.main))) null;
+          expectedError.msg = exactly "gen-aspects.guard: aspect `main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"includes\",0]`: whole-body-wrapper: the door's output is a module-system `${c.type}` wrapper (`mkMerge`, `mkOverride`/`mkForce`/`mkDefault`, `mkOrder`), which a guard does not distribute over, so its definitions would be lost. Write one guard per definition, or put the wrapper under a key of the body.";
+        };
+      })
+      [
+        {
+          ctor = "mkMerge";
+          type = "merge";
+          wrap = w.merge.mkMerge [ { includes = [ s1.inner ]; } ];
+        }
+        {
+          ctor = "mkForce";
+          type = "override";
+          wrap = w.merge.mkForce { includes = [ s1.inner ]; };
+        }
+        {
+          ctor = "mkBefore";
+          type = "order";
+          wrap = w.merge.mkBefore { includes = [ s1.inner ]; };
+        }
+      ]
+  )
   // terminalErrors;
 }
