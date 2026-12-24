@@ -35,6 +35,13 @@ let
     in
     map (f.fire context) (s1.guardsIn f.r.config.aspects.main);
   firstLine = msg: "^" + genPrelude.escapeRegex msg;
+  # A guard the door lowering places at an include position is named by gen-aspects at its
+  # DECLARATION ADDRESS (`unnamedSite`, gen-merge's `declAt`), never at its merge position
+  # (`[definition N-entry M]`), which under a module reorder names the other declaration.
+  # `placedMain`: placed in `main.includes` by module `a:3`; `placedInModuleFn`: the class-key lift's
+  # guard, placed in the result of `main`'s module function (its `imports` below `main`).
+  placedMain = "main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"includes\",0]";
+  placedInModuleFn = "main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"imports\",0,\"imports\",0,\"includes\",0]";
   # A closure `x` makes `main` a carrier; `plainThrow`'s include condition throws
   g5X = {
     key = "x";
@@ -605,7 +612,7 @@ in
       ] { thimble = "x"; }) null;
       expectedError.msg =
         "^"
-        + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: absent-coordinate: {\"name\":\"bobbin\"}";
+        + genPrelude.escapeRegex "gen-aspects.guard: aspect `${placedInModuleFn}`: absent-coordinate: {\"name\":\"bobbin\"}";
     };
 
     # A closure in the result of a module function a closure returned.
@@ -649,7 +656,7 @@ in
       )) null;
       expectedError.msg =
         "^"
-        + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: guard-codomain: the closure's output holds a `__functor` record at an aspect position (design open item 9: the framework's vocabulary) at []";
+        + genPrelude.escapeRegex "gen-aspects.guard: aspect `${placedMain}`: guard-codomain: the closure's output holds a `__functor` record at an aspect position (design open item 9: the framework's vocabulary) at []";
     };
 
     # A plain sibling's include is typed in the carrier's
@@ -729,7 +736,7 @@ in
             ] s1.ctx) null;
             expectedError.msg =
               "^"
-              + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: guard-codomain: the closure's output holds a function at a class key that is neither a module function of `cnf.moduleArgs` nor a closure over declared coordinates at [\"nixos\"]";
+              + genPrelude.escapeRegex "gen-aspects.guard: aspect `${placedMain}`: guard-codomain: the closure's output holds a function at a class key that is neither a module function of `cnf.moduleArgs` nor a closure over declared coordinates at [\"nixos\"]";
           };
         }
       ])
@@ -810,7 +817,7 @@ in
             builtins.deepSeq (f.fire s1.ctx (builtins.head (s1.guardsIn f.r.config.aspects.main))) null;
           expectedError.msg =
             "^"
-            + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: guard-codomain: the closure's output holds a closure over coordinates at a class key under a property wrapper of `_type = \"${c.type}\"` (`mkOverride`/`mkForce`/`mkDefault`, or `mkOrder`/`mkBefore`/`mkAfter`): the lift moves the definition into `includes`, where that property would rank it against other definitions than the ones it was written beside at [\"nixos\"]";
+            + genPrelude.escapeRegex "gen-aspects.guard: aspect `${placedMain}`: guard-codomain: the closure's output holds a closure over coordinates at a class key under a property wrapper of `_type = \"${c.type}\"` (`mkOverride`/`mkForce`/`mkDefault`, or `mkOrder`/`mkBefore`/`mkAfter`): the lift moves the definition into `includes`, where that property would rank it against other definitions than the ones it was written beside at [\"nixos\"]";
         };
       })
       [
@@ -841,7 +848,7 @@ in
               };
             in
             builtins.deepSeq (f.fire s1.ctx (builtins.head (s1.guardsIn f.r.config.aspects.main))) null;
-          expectedError.msg = exactly "gen-aspects.guard: aspect `main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"includes\",0]`: whole-body-wrapper: the door's output is a module-system `${c.type}` wrapper (`mkMerge`, `mkOverride`/`mkForce`/`mkDefault`, `mkOrder`), which a guard does not distribute over, so its definitions would be lost. Write one guard per definition, or put the wrapper under a key of the body.";
+          expectedError.msg = exactly "gen-aspects.guard: aspect `${placedMain}`: whole-body-wrapper: the door's output is a module-system `${c.type}` wrapper (`mkMerge`, `mkOverride`/`mkForce`/`mkDefault`, `mkOrder`), which a guard does not distribute over, so its definitions would be lost. Write one guard per definition, or put the wrapper under a key of the body.";
         };
       })
       [
