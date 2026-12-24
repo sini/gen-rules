@@ -72,6 +72,10 @@ A `null` contract field is the over-approximation and admits every name of that 
 found inside an output becomes a nested door node, and its identifier records the outer closure and
 the sources of the coordinates it received.
 
+**The caller's contract.** Give every separately evaluated tree its own `key`, and join every such
+tree's table into the one `mkApply` reads. If two evaluations share a `key` and only one table is
+joined, that table's functions answer for both, and gen-rules cannot detect it.
+
 **Terminal slots.** A rule contract's `terminals = [ { ctor; at; } ]` declares callback positions
 in its fired declarations: for each declaration of constructor `ctor` that has a value at path `at`,
 the door puts a nested id at that path and the callback stays in the door. The terminal that

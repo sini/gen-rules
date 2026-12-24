@@ -59,7 +59,9 @@ nowhere (`ci/tests/purity.nix`).
   `defunctionalize`, giving `aspectPaths` and `rulePaths` from your vocabulary map. Build
   `mkApply { lambdas = <merged table>; cnf; declared; }` and hand it to gen-aspects as `cnf.ref` and to
   gen-program's `groundInstances` as `door`. `ci/tests/_fixtures/world.nix` is a complete minimal
-  framework.
+  framework. Give every separately evaluated tree its own `key`, and join every such tree's table into
+  the one `mkApply` reads: a shared `key` with one joined table answers silently for both (README, the
+  caller's contract).
 - **Add a refusal:** return `refuse "<code>" { …; message; }` from `mkApply` (`lib/apply.nix`). Add a
   cell reading its code in `ci/tests/door.nix`. Name the plant that removes the refusal.
 - **Terminal slots:** `ci/tests/_fixtures/terminal.nix` is a framework whose rule contract declares
