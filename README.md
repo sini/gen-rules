@@ -126,10 +126,13 @@ abnormality defeats.
   the places' sites, never the ids, so listing it reads no aspect (`registrations` lists the ids, and
   reads every one). Only the loader writes it: a record written there by hand under its identifier, or
   under a site it does not name, is refused by name. The door reads a closure's table along the closure's
-  own position, so firing one closure forces no other aspect, and an aspect that throws hides only its own
-  closures; a load-time closure, whose record the root holds, reads only the tables its site names. Records
-  found under one id unite by `==`, and differing ones are refused by name (`duplicate-registration`). A
-  loader over aspect positions without the mount is refused by name (`ci/tests/s1.nix`).
+  own position, so firing one closure forces no other member of its aspect collection, and a member that
+  throws hides only its own closures. That holds between members only: a nested aspect's closures stand in
+  its member's table, so one that throws hides every closure of that member. A load-time closure, whose
+  record the root holds, reads only the tables its site names. Records found under one id unite by `==`,
+  and differing ones are refused by name (`duplicate-registration`), except two at one site of the root
+  table, which gen-merge refuses first, as conflicting definitions. A loader over aspect positions without
+  the mount is refused by name (`ci/tests/s1.nix`).
 - **It does not serve a closure written in the result of a module function that a closure returned.**
   The door holds neither the module arguments that closure is created under nor a table to register
   it in, so it is refused by name when the module system applies the function. A result holding no

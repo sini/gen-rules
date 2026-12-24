@@ -467,6 +467,39 @@ in
       expectedError.msg = exactly "gen-rules.registrations: duplicate-registration: [${builtins.toJSON zmId}] are registered by records that differ";
     };
 
+    # A record filed by hand under a site its identifier does not name: refused when that site's table is
+    # read, naming the site and the identifier.
+    test-a-record-under-another-site-is-refused-by-name =
+      let
+        site = builtins.toJSON [
+          "s1:0"
+          [
+            "aspects"
+            "z"
+          ]
+        ];
+      in
+      {
+        expr =
+          s1.registered
+            (s1.framework {
+              modules = [
+                {
+                  imports = [
+                    {
+                      config.lambdas.${site}.${zmId} = {
+                        id = zmId;
+                        fn = { thimble, ... }: { description = "other-${thimble}"; };
+                        codomain = "guard";
+                      };
+                    }
+                  ];
+                }
+              ];
+            }).r.config.lambdas;
+        expectedError.msg = exactly "gen-rules.lambdas: the table of ${site} holds [${builtins.toJSON zmId}], whose identifiers name no closure written there. Write the closure at an aspect or rule position, and the loader registers it.";
+      };
+
     # A load-time closure is registered at the root, and its firing still reads the tables on its own
     # position: a record written there by hand is refused by the mount, and one naming its key unites
     # with the root's and is refused by the door, never passed over because the root holds the id.

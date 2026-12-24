@@ -47,9 +47,11 @@ hub applies it through `gen/lib/hubSubstrate.nix`.
 
 Internal: `lib/walk.nix`, the one traversal shared by the loader and the door. It returns
 `{ value; found; bad; }`, three lazy fields over one child walk (`homes` too at an aspect
-collection: each aspect's `found` under its own position, from which the root's table per aspect is
-made). It also holds the R4/R8 pattern reader, `patternOf`, walk's four-kind policy over
-`prelude.patternOf`; the library calls `builtins.toXML` nowhere (`ci/tests/purity.nix`).
+collection: each member's `found` under its own position, nested aspects' closures included, from which
+the root's table per member is made; so a member that throws leaves the others readable, and a nested
+aspect that throws hides its whole member's closures). It also holds the R4/R8 pattern reader,
+`patternOf`, walk's four-kind policy over `prelude.patternOf`; the library calls `builtins.toXML`
+nowhere (`ci/tests/purity.nix`).
 
 ## Entry points by task
 

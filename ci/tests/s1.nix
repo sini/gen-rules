@@ -562,6 +562,73 @@ in
         };
       };
 
+    # KNOWN LIMIT, not wanted behaviour: only the members of an aspect collection are kept apart. A nested
+    # aspect's closures register in its member's table, whose names walk the whole member, so a nested aspect
+    # that throws hides its sibling's closure and the member's own, though the aspects themselves are read.
+    # A table for each nested aspect would lift the limit and turn `main` and `subA` here to served.
+    test-known-limit-a-throwing-nested-aspect-hides-its-siblings-closures =
+      let
+        T-y = { thimble, ... }: { description = "Y-${thimble}"; };
+        arm =
+          subB:
+          let
+            f = framework {
+              modules = [
+                {
+                  aspects.main = {
+                    includes = [ inner ];
+                    subA.includes = [ T-y ];
+                    inherit subB;
+                  };
+                  aspects.side.includes = [ inner ];
+                }
+              ];
+            };
+            read =
+              a:
+              let
+                nodes = guardsIn a;
+                fired = map (n: (f.fire ctx n).description) nodes;
+              in
+              {
+                nodes = builtins.length nodes;
+                fired = if w.throws fired then "THROWS" else fired;
+              };
+            inherit (f.r.config.aspects) main side;
+          in
+          {
+            main = read main;
+            subA = read main.subA;
+            side = read side;
+          };
+        served = description: {
+          nodes = 1;
+          fired = [ description ];
+        };
+        hidden = {
+          nodes = 1;
+          fired = "THROWS";
+        };
+      in
+      {
+        expr = {
+          throwing = arm (throw "subB");
+          control = arm { description = "subB"; };
+        };
+        expected = {
+          throwing = {
+            main = hidden;
+            subA = hidden;
+            side = served "T-x";
+          };
+          control = {
+            main = served "T-x";
+            subA = served "Y-x";
+            side = served "T-x";
+          };
+        };
+      };
+
     # The root's names are read while an aspect it registers is being built. RED: one table for all aspects
     # aborts with an infinite recursion `tryEval` does not catch.
     test-the-root-table-is-named-while-an-aspect-is-built = {
