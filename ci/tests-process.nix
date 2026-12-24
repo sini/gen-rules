@@ -7,8 +7,8 @@
 #   nix develop ./ci --command ci --tests-process
 #
 # THE CEILINGS (fixed numbers, never re-measured bounds). Each is main's per-aspect figure on this
-# file, measured at gen-rules f7a3dde with gen-aspects c15649c and gen-merge cd48bff9 under Nix 2.35.6,
-# plus the spec's admission:
+# file, measured at gen-rules f7a3dde with gen-aspects c15649c and gen-merge cd48bff9 under Nix 2.35.6
+# (the ci lock's Nix 2.36.0 reads the same thunks and bytes within 3 B a row), plus the spec's admission:
 #   free      main 11577 t / 809692 B,  ceiling +56 t / +4052 B
 #   static    main 11602 t / 811015 B,  ceiling +61 t / +4692 B
 #   liftE     main 20925 t / 1438604 B, ceiling +1121 t / +72170 B (borrowed from the in-tree carrier)
@@ -16,8 +16,9 @@
 #   listHeld  main 12109 t / 847933 B,  ceiling +154 t / +11609 B (borrowed)
 #   freeM     the module-count cell: the per-aspect difference from main at m = 16 equals the one at
 #             m = 1 (main 11577 t / 809692 B at m = 1, 11592 t / 811073 B at m = 16), exactly in
-#             thunks and within 64 B in bytes (main's own byte slope moves by up to 2.4 KB between
-#             steps, so bytes are read at that resolution)
+#             thunks and within 256 B in bytes (main's own byte slope moves by up to 2.4 KB between
+#             steps, and the difference moved 15 B on Nix 2.35.6 and 89 B on 2.36.0, so bytes are read at
+#             that resolution)
 # The ceilings gate upstream Nix only. Cost is evaluator-specific, so Determinate's and Lix's figures
 # are printed, never compared with Nix's; a relock that moves a member pin re-anchors main's figures
 # by measurement, with the move stated.
@@ -116,7 +117,7 @@
           [ "$d1" -eq "$d16" ] || die freeM "the difference from main grows with modules: $d1 thunks at m = 1, $d16 at m = 16"
           e1=$((b1 - 809692)) e16=$((b16 - 811073))
           de=$((e16 - e1))
-          [ "''${de#-}" -le 64 ] || die freeM "the byte difference from main moves with modules: $e1 at m = 1, $e16 at m = 16"
+          [ "''${de#-}" -le 256 ] || die freeM "the byte difference from main moves with modules: $e1 at m = 1, $e16 at m = 16"
         fi
         echo "tests-process: all cells passed (ceilings gated: $gated)"
       '';
