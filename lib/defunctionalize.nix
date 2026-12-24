@@ -371,6 +371,9 @@ let
     options.${name} = merge.mkOption {
       type = merge.lazyAttrsOf mountEntry;
       inherit (lambdas) default description;
+      # gen-aspects' `includes` reader orders the lifted carrier's definitions by their declaring modules,
+      # so the mount asks gen-merge for them (served as `definitionModules`)
+      modIndex = true;
       apply =
         t:
         let
