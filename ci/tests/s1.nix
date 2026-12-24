@@ -669,6 +669,61 @@ in
         };
       };
 
+    # A module function's closure registers in the table of the aspect it was written at, whatever key its
+    # module has, and the door finds it there by its site. The string key is the control, served either way.
+    # RED: a door that reads only a string key out of a site answers `unregistered` for the other three,
+    # though the enumerator lists the closure. Not shown: a door built with `plan`, a closure at a class key
+    # or in a nested aspect, and the other kinds of key, which the cell above reads for a plain closure.
+    test-a-module-functions-closure-fires-under-a-key-that-is-no-string =
+      let
+        arm =
+          key:
+          let
+            f = framework {
+              modules = [
+                {
+                  inherit key;
+                  config.aspects.main = shared;
+                }
+              ];
+            };
+            node = builtins.head (guardsIn f.r.config.aspects.main);
+            answer = f.door {
+              inherit (node.body) id;
+              context = ctx;
+              sources = srcs;
+            };
+            fired = (f.fire ctx node).description;
+          in
+          {
+            door = if answer ? left then answer.left.code else "served";
+            fired = if w.throws fired then "THROWS" else fired;
+            ids = builtins.length (registered f.r.config.lambdas);
+          };
+        served = {
+          door = "served";
+          fired = "T-x";
+          ids = 1;
+        };
+      in
+      {
+        expr = {
+          string = arm "1";
+          integer = arm 1;
+          list = arm [
+            "h"
+            "x"
+          ];
+          float = arm 1.5;
+        };
+        expected = {
+          string = served;
+          integer = served;
+          list = served;
+          float = served;
+        };
+      };
+
     # Two inline imports of a module whose key is an integer write one aspect at the same position: each
     # has a site of its own, by its index, so both closures fire. RED: a site without the index refuses
     # the two as one identifier with two records.
@@ -702,10 +757,10 @@ in
       };
     };
 
-    # Records written by hand into the root are refused whenever the table is read, also by a lookup of
-    # another aspect's closure: by the names, so on every evaluator alike. RED: a root that merges them
-    # field by field serves two halves as one record, and an evaluator that compares functions by their
-    # lambda (Lix) lists two that differ.
+    # Records written by hand into the root under their identifier are refused whenever the table is read,
+    # also by a lookup of another aspect's closure: by the names, so on every evaluator alike. RED: a root
+    # that merges them field by field serves two halves as one record, and an evaluator that compares
+    # functions by their lambda (Lix) lists two that differ.
     test-hand-written-root-records-are-refused-by-every-read =
       let
         id =

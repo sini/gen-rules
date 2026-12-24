@@ -124,12 +124,12 @@ abnormality defeats.
   register in that aspect's table. The root table holds, for each aspect and each rule path a module
   defines, one table of the loader's records by id, and one entry per aspect collection. Its names are
   the places' sites, never the ids, so listing it reads no aspect (`registrations` lists the ids, and
-  reads every one). Only the loader writes it: a record written there by hand is refused by name. The
-  door reads a closure's table along the closure's own position, so firing one closure forces no other
-  aspect, and an aspect that throws hides only its own closures; a load-time closure, whose record the root
-  holds, reads only the tables its site names. Records found under one id unite by `==`, and differing
-  ones are refused by name (`duplicate-registration`). A loader over aspect positions without the
-  mount is refused by name (`ci/tests/s1.nix`).
+  reads every one). Only the loader writes it: a record written there by hand under its identifier, or
+  under a site it does not name, is refused by name. The door reads a closure's table along the closure's
+  own position, so firing one closure forces no other aspect, and an aspect that throws hides only its own
+  closures; a load-time closure, whose record the root holds, reads only the tables its site names. Records
+  found under one id unite by `==`, and differing ones are refused by name (`duplicate-registration`). A
+  loader over aspect positions without the mount is refused by name (`ci/tests/s1.nix`).
 - **It does not serve a closure written in the result of a module function that a closure returned.**
   The door holds neither the module arguments that closure is created under nor a table to register
   it in, so it is refused by name when the module system applies the function. A result holding no
