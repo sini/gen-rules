@@ -605,7 +605,7 @@ in
       ] { thimble = "x"; }) null;
       expectedError.msg =
         "^"
-        + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: absent-coordinate: {\"name\":\"bobbin\"}";
+        + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"imports\",0,\"imports\",0,\"includes\",0]`: absent-coordinate: {\"name\":\"bobbin\"}";
     };
 
     # A closure in the result of a module function a closure returned.
@@ -649,7 +649,7 @@ in
       )) null;
       expectedError.msg =
         "^"
-        + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: guard-codomain: the closure's output holds a `__functor` record at an aspect position (design open item 9: the framework's vocabulary) at []";
+        + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"includes\",0]`: guard-codomain: the closure's output holds a `__functor` record at an aspect position (design open item 9: the framework's vocabulary) at []";
     };
 
     # A plain sibling's include is typed in the carrier's
@@ -729,7 +729,7 @@ in
             ] s1.ctx) null;
             expectedError.msg =
               "^"
-              + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: guard-codomain: the closure's output holds a function at a class key that is neither a module function of `cnf.moduleArgs` nor a closure over declared coordinates at [\"nixos\"]";
+              + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"includes\",0]`: guard-codomain: the closure's output holds a function at a class key that is neither a module function of `cnf.moduleArgs` nor a closure over declared coordinates at [\"nixos\"]";
           };
         }
       ])
@@ -810,7 +810,7 @@ in
             builtins.deepSeq (f.fire s1.ctx (builtins.head (s1.guardsIn f.r.config.aspects.main))) null;
           expectedError.msg =
             "^"
-            + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[definition 1-entry 1]`: guard-codomain: the closure's output holds a closure over coordinates at a class key under a property wrapper of `_type = \"${c.type}\"` (`mkOverride`/`mkForce`/`mkDefault`, or `mkOrder`/`mkBefore`/`mkAfter`): the lift moves the definition into `includes`, where that property would rank it against other definitions than the ones it was written beside at [\"nixos\"]";
+            + genPrelude.escapeRegex "gen-aspects.guard: aspect `main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"includes\",0]`: guard-codomain: the closure's output holds a closure over coordinates at a class key under a property wrapper of `_type = \"${c.type}\"` (`mkOverride`/`mkForce`/`mkDefault`, or `mkOrder`/`mkBefore`/`mkAfter`): the lift moves the definition into `includes`, where that property would rank it against other definitions than the ones it was written beside at [\"nixos\"]";
         };
       })
       [
