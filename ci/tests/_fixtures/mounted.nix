@@ -34,6 +34,7 @@ let
       modules,
       closed ? false,
       extra ? [ ],
+      cnf ? { },
     }:
     let
       cnf0 = {
@@ -41,7 +42,8 @@ let
         inherit keySemantics;
         inherit (w) moduleArgs;
         aspectModules = [ (R.lambdasMount "lambdas") ] ++ extra;
-      };
+      }
+      // cnf;
       declared = if closed then D else null;
       schema = aspects.mkAspectSchema cnf0;
       load =
@@ -73,6 +75,7 @@ let
     in
     {
       inherit r door;
+      cnf = cnf0 // { ref = door; };
       fire =
         context: node:
         vocab.applyGuardWith {

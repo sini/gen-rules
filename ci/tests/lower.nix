@@ -253,15 +253,26 @@ in
       };
     };
 
-    # G3: a closure over declared coordinates at a class key is lifted to a door node in `includes`,
-    # and the class key's value becomes `{ }`. Firing it yields a module of `pkgs`.
+    # G3: a closure over declared coordinates at a class key is lifted to a door node, handed over beside the
+    # aspect's `includes` (the table's `handed` field; this framework's aspects are raw, so nothing places it), and the
+    # class key's value becomes a slot. Firing the node yields a module of `pkgs`.
     test-lower-class-lift = {
       expr =
         let
-          n = builtins.head (lifted.node "lifted").includes;
+          entry = builtins.head (lifted.node "lifted").lambdas.handed;
+          n = builtins.head entry.nodes;
         in
         {
-          classEmptied = (lifted.node "lifted").nixos;
+          writesNoIncludes = !(entry ? includes) && !((lifted.node "lifted") ? includes);
+          # the lifted function leaves a named slot, an empty module, at its class key
+          classSlot =
+            let
+              slot = (lifted.node "lifted").nixos;
+            in
+            {
+              fields = builtins.attrNames slot;
+              named = builtins.substring 0 15 slot.key == "gen-rules.slot:";
+            };
           cond = form n;
           # read as the class's module system reads it, never by calling the class value
           applied.got =
@@ -272,7 +283,11 @@ in
             ]).config.got;
         };
       expected = {
-        classEmptied = { };
+        classSlot = {
+          fields = [ "key" ];
+          named = true;
+        };
+        writesNoIncludes = true;
         cond = {
           formerOf = "All";
           covers = [ "thimble" ];
@@ -310,7 +325,7 @@ in
       expected = {
         names = [
           "description"
-          "includes"
+          "lambdas"
           "nixos"
         ];
         description = "d";

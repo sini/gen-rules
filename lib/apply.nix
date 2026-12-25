@@ -571,7 +571,8 @@ let
           site = sitePartsOf root;
           sitePos = builtins.elemAt site 1;
           prefixes = W.prefixKeys sitePos;
-          atRoot = rootRecords rootId (W.siteKeys (head site) prefixes);
+          sites = W.siteKeys (head site) prefixes;
+          atRoot = rootRecords rootId sites;
           collections = filter (k: lambdas ? ${k}) prefixes;
           held =
             if collections == [ ] || W.mountsOf cnf == [ ] then
@@ -580,13 +581,15 @@ let
               let
                 c = fromJSON (head collections);
               in
-              W.tableAtOf (atRoot != [ ]) lambdas.${head collections} (builtins.genList (
+              W.tableAtOf (atRoot != [ ]) sites lambdas.${head collections} (builtins.genList (
                 i: builtins.elemAt sitePos (i + builtins.length c)
               ) (builtins.length sitePos - builtins.length c)) rootId;
           # the root's record and the tables reached unite as one merge: one record, equal records, or
           # a refusal
           reached = atRoot ++ held;
-          conflicting = builtins.any (h: h != head reached) reached;
+          # a table may hold records that differ under one identifier (`differing`, defunctionalize.nix)
+          conflicting = builtins.any (h: h ? differing || h != head reached) reached;
+          tables = builtins.foldl' (n: h: n + h.differing or 1) 0 reached;
           reg = if reached == [ ] || conflicting then null else head reached;
           # The nested node's recovered context: the outer's received coordinates by their sources.
           rebound =
@@ -712,8 +715,8 @@ let
         else if reached != [ ] && conflicting then
           refuse "duplicate-registration" {
             inherit id;
-            tables = builtins.length reached;
-            message = "${toString (builtins.length reached)} tables on the closure's own position register ${rootId}, with records that differ; a registration identifier names one closure";
+            inherit tables;
+            message = "${toString tables} tables on the closure's own position register ${rootId}, with records that differ; a registration identifier names one closure";
           }
         else if reg == null then
           refuse "unregistered" {

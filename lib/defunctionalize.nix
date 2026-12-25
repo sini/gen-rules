@@ -198,32 +198,22 @@ let
             { }
           else
             {
-              # The wrapper keeps the function's formals, so `mkIsModuleFn` still classifies it and
-              # gen-merge applies it by them; its result is lowered at the aspect it was written at,
-              # under the writing module's key, and registers in that aspect's own table. The aspect
-              # submodule reads an attrset definition (a functor) as shorthand config, as nixpkgs'
-              # submodule does, so the functor is handed over inside a lambda module, gen-aspects'
-              # own `_: d.value` idiom.
+              # The wrapper is a lambda, as the function was: the aspect submodule reads an attrset
+              # definition (a functor) as shorthand config. It returns the lowered result ITSELF, never a
+              # module importing it, so the result stands at the depth the function was written at. A
+              # lambda cannot state another's formals, so each formal the module system did not hand it is
+              # read where the module system reads it, `config._module.args`.
               moduleFn =
                 pos: f:
-                { config, ... }:
-                {
-                  imports = [
-                    {
-                      __functionArgs = builtins.functionArgs f;
-                      __functor =
-                        _: args:
-                        lowerModule {
-                          base = pos;
-                          # the applied result is the aspect NODE itself
-                          entry = "aspectAt";
-                          aspectPaths = [ [ ] ];
-                          rulePaths = [ ];
-                          lambdasPath = [ mount ];
-                        } k (f args);
-                    }
-                  ];
-                };
+                { config, ... }@args:
+                lowerModule {
+                  base = pos;
+                  # the applied result is the aspect NODE itself
+                  entry = "contentAt";
+                  aspectPaths = [ [ ] ];
+                  rulePaths = [ ];
+                  lambdasPath = [ mount ];
+                } k (f (args // mapAttrs (n: _: args.${n} or config._module.args.${n}) (builtins.functionArgs f)));
             }
         );
       # The root reaches every aspect's table through the aspect collection it lives in: one entry per
@@ -296,7 +286,24 @@ let
         at: k: c:
         let
           aspectSteps = map (
-            p: cfg: descend [ ] p cfg (pre: v: (W.walk (guardMode k)).${at.entry} (at.base ++ pre ++ p) v)
+            p: cfg:
+            descend [ ] p cfg (
+              pre: v:
+              (W.walk (
+                guardMode k
+                // (
+                  if at.entry == "contentAt" then
+                    {
+                      discharges = true;
+                      returned = true;
+                    }
+                  else
+                    { }
+                )
+              )).${at.entry}
+                (at.base ++ pre ++ p)
+                v
+            )
           ) at.aspectPaths;
           step =
             acc: f:
@@ -305,10 +312,11 @@ let
             in
             {
               inherit (w) value;
+              lifted = if w.lifted or null == null then acc.lifted else [ w.lifted ];
               homes =
                 acc.homes
                 ++ map (h: h // { codomain = "guard"; }) (
-                  if at.entry == "aspectAt" then [ { inherit (w) found; } ] else w.homes or [ ]
+                  if at.entry == "contentAt" then [ { inherit (w) found; } ] else w.homes or [ ]
                 );
             };
           stepRule =
@@ -334,10 +342,12 @@ let
             in
             {
               inherit (w) value;
+              inherit (acc) lifted;
               homes = acc.homes ++ map (h: h // { codomain = r.contract; }) (w.homes or [ ]);
             };
           afterAspects = foldl' step {
             value = c;
+            lifted = [ ];
             homes = [ ];
           } aspectSteps;
           done = foldl' stepRule afterAspects at.rulePaths;
@@ -346,28 +356,40 @@ let
             listToAttrs (
               concatMap (
                 h:
-                map (x: {
-                  name = x.id;
-                  # the record names the identifier it is registered under, the mark of the loader's own
-                  # records that an aspect table admits (`lambdasMount`)
-                  value = {
-                    inherit (x) id fn;
-                    inherit (h) codomain;
-                  };
-                }) h.found
+                map (
+                  x:
+                  if x ? place then
+                    # what stands under a condition: a table of its own, under the condition's site (`walk.underAt`)
+                    {
+                      name = siteOf k x.place;
+                      value = recordsOf [ (h // { inherit (x) found; }) ];
+                    }
+                  else
+                    {
+                      name = x.id;
+                      # the record names the identifier it is registered under, the mark of the loader's own
+                      # records that an aspect table admits (`lambdasMount`)
+                      value = {
+                        inherit (x) id fn;
+                        inherit (h) codomain;
+                      };
+                    }
+                ) h.found
               ) hs
             );
           # the result of a module function registers in the one table of the aspect it is applied in; the
           # root holds a table per place
           regs =
-            if at.entry == "aspectAt" then
+            if at.entry == "contentAt" then
               recordsOf done.homes
             else
               zipAttrsWith (_: recordsOf) (map (h: { ${siteOf k h.pos} = h; }) done.homes);
         in
         (merge.mkMerge [
           done.value
-          (setAt at.lambdasPath regs)
+          (setAt at.lambdasPath (if at.entry == "contentAt" then { records = regs; } else regs))
+          # a definition of its own, so reading an aspect's `includes` reads no registration's name
+          (if done.lifted == [ ] then { } else setAt at.lambdasPath { handed = done.lifted; })
         ]);
 
       lowerModule =
@@ -430,34 +452,94 @@ let
         ];
       };
 
+  # One record of an aspect's table. Two module functions of the aspect, or a hand, may each bring a table that holds the
+  # identifier. Records that differ are kept as one that says how many it stands for (`differing`): the readers refuse it
+  # (`apply.nix` `duplicate-registration`, `walk.registrations`), the door as data, as where the tables stand apart.
+  tableRecord = merge.types.defineType {
+    name = "gen-rules.record";
+    mergeDefs =
+      loc: defs:
+      if
+        length defs > 1
+        && builtins.all (d: isAttrs d.value && d.value ? fn) defs
+        && builtins.any (d: d.value != (head defs).value) defs
+      then
+        (head defs).value // { differing = length defs; }
+      else
+        merge.mergeDefs loc merge.raw defs;
+  };
+  # an aspect's registrations, from every definition of its table
+  tableRecords =
+    loc: defs:
+    merge.mergeDefs loc (merge.lazyAttrsOf tableRecord) (
+      concatMap (
+        d:
+        (if d.value ? records then [ (d // { value = d.value.records; }) ] else [ ])
+        ++ [
+          (
+            d
+            // {
+              value = removeAttrs d.value [
+                "handed"
+                "records"
+                "mark"
+                "taken"
+              ];
+            }
+          )
+        ]
+      ) defs
+    );
+  checkedRecords =
+    name: t:
+    let
+      # A table under a condition's site (`walk.underAt`) is checked where it is read: its condition is asked there.
+      places = builtins.filter W.isSite (attrNames t);
+      ids = if places == [ ] then attrNames t else attrNames (removeAttrs t places);
+      bad = builtins.filter (id: !(isAttrs t.${id} && t.${id} ? fn && t.${id} ? codomain)) ids;
+      # a record the loader made names the identifier it registered it under; one that does not was
+      # written by hand, and is refused wherever its table is read (ADR-0025 item 1: refused by
+      # name, never dropped). The name is a well-formedness check, not provenance: anyone can write
+      # it, so a record that names its key and differs is refused where records unite (the door,
+      # `walk.registrations`)
+      foreign = builtins.filter (id: (t.${id}.id or null) != id) ids;
+    in
+    if bad != [ ] then
+      throw "gen-rules.lambdasMount: `${name}` is gen-rules' registration table, mounted inside the aspect submodule, and it holds ${toJSON bad}, which are not registration records (`{ fn; codomain; }`): a nested aspect cannot be named `${name}`. Rename the aspect, or mount the table under another name."
+    else if foreign != [ ] then
+      throw "gen-rules.lambdasMount: `${name}` holds records under ${toJSON foreign} that gen-rules' loader did not make: an aspect's registration table holds only the records the loader registers for the closures it lowers (each names its identifier), or carries with an aspect returned by reference. Write the closure at an aspect position, and the loader registers it."
+    else if places == [ ] then
+      t
+    else
+      t // W.genAttrs places (p: checkedRecords name t.${p});
+
   # S1 arm (a): the mount. The aspect-submodule module the framework puts in `cnf.aspectModules`; it
   # declares the registration table under `name`, and the walk reads `name` back from the cnf at the
   # loader and at the door alike (`walk.mountsOf`), so the two sites cannot disagree on where it is.
   # Inside the aspect submodule `name` is this table, never a nested aspect: it holds registration
   # records only, and refuses anything else by name.
+  # The table has two fields of its own, `handed` and `records`, and a third, `mark`, that a fired result given as a
+  # definition brings and nobody reads there. `handed` is what the loader hands gen-aspects (`walk.nix` `contentAt`,
+  # gen-aspects lib/place-lifted.nix), so placing an aspect's lifted nodes reads no registration, not even its name.
+  # Any other name was written by hand; it is read with the registrations and refused there, as they are.
+  # The checks stand in the fold, not in an `apply`: an option without one is served on gen-merge's short path.
   lambdasMount = name: {
     key = W.mountKey;
     options.${name} = merge.mkOption {
-      type = records;
+      type = merge.types.defineType {
+        name = "gen-rules.table";
+        admits = isAttrs;
+        mergeDefs = loc: defs: {
+          handed =
+            if length defs == 1 then
+              (head defs).value.handed or [ ]
+            else
+              concatMap (d: d.value.handed or [ ]) defs;
+          records = checkedRecords name (tableRecords loc defs);
+        };
+      };
       default = { };
-      description = "registered lambdas: registration identifier -> { id; fn; codomain; }";
-      apply =
-        t:
-        let
-          bad = builtins.filter (id: !(isAttrs t.${id} && t.${id} ? fn && t.${id} ? codomain)) (attrNames t);
-          # a record the loader made names the identifier it registered it under; one that does not was
-          # written by hand, and is refused wherever its table is read (ADR-0025 item 1: refused by
-          # name, never dropped). The name is a well-formedness check, not provenance: anyone can write
-          # it, so a record that names its key and differs is refused where records unite (the door,
-          # `walk.registrations`)
-          foreign = builtins.filter (id: (t.${id}.id or null) != id) (attrNames t);
-        in
-        if bad != [ ] then
-          throw "gen-rules.lambdasMount: `${name}` is gen-rules' registration table, mounted inside the aspect submodule, and it holds ${toJSON bad}, which are not registration records (`{ fn; codomain; }`): a nested aspect cannot be named `${name}`. Rename the aspect, or mount the table under another name."
-        else if foreign != [ ] then
-          throw "gen-rules.lambdasMount: `${name}` holds records under ${toJSON foreign} that gen-rules' loader did not make: an aspect's registration table holds only the records the loader registers for the closures it lowers (each names its identifier), or carries with an aspect returned by reference. Write the closure at an aspect position, and the loader registers it."
-        else
-          t;
+      description = "gen-rules' table of an aspect: `records`, registration identifier -> { id; fn; codomain; }, and `handed`, the nodes lifted from its class keys, one entry per definition";
     };
   };
 

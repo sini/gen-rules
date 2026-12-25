@@ -39,9 +39,25 @@ let
   # DECLARATION ADDRESS (`unnamedSite`, gen-merge's `declAt`), never at its merge position
   # (`[definition N-entry M]`), which under a module reorder names the other declaration.
   # `placedMain`: placed in `main.includes` by module `a:3`; `placedInModuleFn`: the class-key lift's
-  # guard, placed in the result of `main`'s module function (its `imports` below `main`).
+  # guard, declared where its function is written, in the result of `main`'s module function.
   placedMain = "main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"includes\",0]";
-  placedInModuleFn = "main.includes.[\"a:3\",\"imports\",0,\"aspects\",\"main\",\"imports\",0,\"imports\",0,\"includes\",0]";
+  placedInModuleFn = "main.includes.[${
+    builtins.toJSON {
+      lifted = builtins.toJSON {
+        declared = {
+          reads = [ "bobbin" ];
+          site = builtins.toJSON [
+            "s1:0"
+            [
+              "aspects"
+              "main"
+              "nixos"
+            ]
+          ];
+        };
+      };
+    }
+  }]";
   # A closure `x` makes `main` a carrier; `plainThrow`'s include condition throws
   g5X = {
     key = "x";
@@ -696,9 +712,9 @@ in
               plainThrow
             ];
           };
-          cf = builtins.head (builtins.filter (fr: fr.coerced or false) f.r.config.aspects.main.fragments);
+          els = (genAspects.carrierPositions f.r.config.aspects.main).includes;
         in
-        builtins.deepSeq (f.fire s1.ctx (builtins.head (builtins.filter s1.isGuard (builtins.head cf.body.includes).includes))) null;
+        builtins.deepSeq (f.fire s1.ctx (builtins.head (builtins.filter s1.isGuard (builtins.head els).includes))) null;
       expectedError.msg = exactly "plain condition forced";
     };
 

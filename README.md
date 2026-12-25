@@ -45,7 +45,12 @@ nowhere (`ci/tests/purity.nix`).
 door node `guard <cond> (ref r)`, where `<cond>` is `has` over the required formals, or `always` for an
 open pattern. At a class key, a function is classified by the coordinates its pattern reads: its
 required formals outside `cnf.moduleArgs`, and its defaulted ones outside them that the declared set
-names. A function reading coordinates is a closure and is lifted into `includes`; its condition is
+names. A function reading coordinates is a closure and is lifted to a door node, which stands in the aspect's
+`includes` after the elements of the definition it was written in, or before all where none of those is left, whatever priority the author gave them. Copied
+from another aspect (`inherit (other) nixos includes`) it is an element the author listed, and a priority on
+`includes` drops it like any other. Beside a guard or a context function of the same aspect it cannot be delivered
+yet, and the aspect is refused; where a priority on `includes` would have dropped it, only its class is. Write
+such content in a context function of its own; its condition is
 `has` over the required ones, and a defaulted one the context lacks takes its default. A function
 reading none (an open pattern, `_:`, or formals that are all module arguments or undeclared
 defaulted ones) is a class module: the module slot, carried unchanged, and its arguments are the class
