@@ -14,6 +14,7 @@
 let
   tm = T.term;
   inherit (builtins)
+    concatMap
     all
     attrNames
     concatLists
@@ -214,73 +215,58 @@ let
   viewOf =
     cnf: t: c:
     let
-      # A guard carrier is a node through its coerced fragment: the typed positions of its module
-      # functions and plain definitions, each `includes` element the home of its tables.
-      # Its own table is empty, since its door nodes are load-time records the root
-      # holds, and a plain definition's raw remainder holds no typed position, so it is never entered.
+      # A guard carrier is a node through its typed positions, which gen-aspects publishes
+      # (`carrierPositions`: plain data, `null` for any other value): what those are, and which of them the
+      # plain definitions themselves exclude, is decided there alone. Its own table is empty, since its door
+      # nodes are load-time records the root holds, and every `includes` element is the home of its tables. The
+      # view is a load-time one and over-approximates: an element whose priority loses to the fired content is
+      # still registered, while the served value is T4's. Whether a fired content beats a priority is a
+      # fire-time fact. For a closure guard that is the merge-marker spec's F4(b), "Accepted WITH the ruling:
+      # the declared opaque-pre-discharge limit"; for a record guard, the guard-carrier ruling, "A load-time
+      # choice must hold for every fired content".
       # A guard leaf is told by gen-aspects' published accessor, never by reading its marker key (R12 rule V).
-      isCarrier = v: aspects.isGuardLeaf v && v ? fragments;
+      isCarrier = v: aspects.carrierPositions v != null;
       isNode = v: isCarrier v || (isAttrs v && !(aspects.isGuardLeaf v) && v ? ${t});
       nested = k: k != t && k != "includes" && aspects.keyCategory cnf k == null;
-      nodeView = v: nodeViewOf (if isCarrier v then carrierAspect v else v);
-      # The coerced fragments' position trees, united: an aspect with an empty table
-      # at every position, `includes` concatenated, a nested key's trees united one level down.
-      # A nested position is a definition when its priority is not the default, `{ _type = "override"; content; }`,
-      # or when none of its definitions survives discharge, the identity `mkIf false { }` (gen-merge
-      # `partialAttrsOf`); its positions are its content's. A position's declared `includes` is
-      # likewise a definition under its priority, or its declared default at `mkOptionDefault` (gen-merge
-      # `partialSubmodule`), read through to its elements; the `mkIf false` identity reads as
-      # none. Read bare, the abort is uncatchable (`expected a list but found a set`):
-      # ci/tests/module-fn-beside-closure.nix's h1, h3, h5 and k1 cells. The view is a load-time one and
-      # over-approximates: a typed element whose priority loses to the fired content is still registered,
-      # while the served value is T4's. Whether a fired content beats a priority is a fire-time fact. For a
-      # closure guard that is the merge-marker spec's F4(b), "Accepted WITH the ruling: the declared
-      # opaque-pre-discharge limit"; for a record guard, the guard-carrier ruling, "A load-time choice must hold
-      # for every fired content".
-      carrierAspect = v: positionsAspect (map (f: f.body) (filter (f: f.coerced or false) v.fragments));
-      positionsAspect =
-        bs0:
+      nodeView =
+        v:
+        if isCarrier v then
+          positionView (aspects.carrierPositions v)
+        else
+          {
+            # an aspect no type merged holds what the loader handed over and no registration
+            own = v.${t}.records or { };
+            keys = mapAttrs (k: x: if nested k && isNode x then nodeView x else null) v;
+            includes = includesView v.includes or null;
+          };
+      positionView = p: {
+        own = { };
+        keys = mapAttrs (_: positionView) p.nested;
+        includes = includesView p.includes;
+        # a module function's closures register in the module it returned: those tables, one index of them, are
+        # where `tableAt` looks once no table on the closure's position holds it, before any `includes` list. The
+        # carrier's own table stays empty, and a load-time lookup applies no function
+        returned = builtins.zipAttrsWith (_: rs: rs) (
+          map (b: b.${t}.records) (filter (b: b ? ${t} && b.${t} ? records) p.returned)
+        );
+      };
+      includesView =
+        l:
         let
-          bs = map (b: if b ? _type then b.content else b) bs0;
+          els = filter isNode (if isList l then l else [ ]);
         in
-        builtins.zipAttrsWith (_: positionsAspect) (map (b: removeAttrs b [ "includes" ]) bs)
-        // {
-          ${t} = { };
-          includes = concatLists (
-            map (
-              b:
-              let
-                i = b.includes or [ ];
-              in
-              if isList i then
-                i
-              else if (i._type or null) == "override" then
-                i.content
-              else
-                [ ]
-            ) bs
+        rec {
+          views = map nodeView els;
+          held = builtins.zipAttrsWith (_: hs: hs) (
+            genList (
+              i:
+              mapAttrs (_: r: {
+                inherit r;
+                view = elemAt views i;
+              }) (elemAt views i).own
+            ) (length els)
           );
         };
-      nodeViewOf = a: {
-        own = a.${t};
-        keys = mapAttrs (k: v: if nested k && isNode v then nodeView v else null) a;
-        includes =
-          let
-            els = filter isNode (if isList (a.includes or null) then a.includes else [ ]);
-          in
-          rec {
-            views = map nodeView els;
-            held = builtins.zipAttrsWith (_: hs: hs) (
-              genList (
-                i:
-                mapAttrs (_: r: {
-                  inherit r;
-                  view = elemAt views i;
-                }) (elemAt views i).own
-              ) (length els)
-            );
-          };
-      };
     in
     mapAttrs (_: a: if isNode a then nodeView a else null) c;
 
@@ -291,19 +277,68 @@ let
   # `merge`, a class key) stays. Each aspect reached is asked for `id` once; past an `includes` list
   # holding `id`, only the elements holding it are followed, and past one holding none, every element.
   # A module function's closures register in the table of the aspect the module system applied it in.
-  # That is the aspect it was written at, unless gen-aspects coerced it, beside a second definition,
-  # into an element of that aspect's `includes`: so where no table on `pos` holds `id`, the `includes`
-  # elements of the aspects reached are asked, the deepest aspect first, and the first that holds `id`
-  # answers. A lookup forces the aspects along `pos` and the `includes` lists on it, and an aspect's
+  # That is the aspect it was written at. Beside a guard that aspect is a carrier, whose own table is empty,
+  # and what the function registered is in the view's `returned` (`viewOf`): so where no table on `pos` holds
+  # `id`, the aspects reached are asked, the deepest first, each for its `returned` and then for its `includes`
+  # elements, and the first that holds `id` answers. An aspect among them that throws cannot tell: it is passed over, and
+  # asked again only where no other holds `id`, so its error is the answer then. A lookup forces the aspects along `pos` and the `includes` lists on it, and an aspect's
   # `includes` off it only when the closure's own function sits there. `tableAtOf true` is the lookup
   # for a load-time id, whose record the root holds: it reads only the tables `pos` names, with no
   # coerced home, and past an `includes` list holding no record of `id` it follows no element.
+  # A closure a module function returned under a condition registers in the table that condition names (`places`: the
+  # sites `id` can stand under), so a lookup asks the conditions on its own position and no other. No load-time id
+  # stands in one.
   tableAt = tableAtOf false;
   tableAtOf =
-    loadTime: view: pos: id:
+    loadTime: places: view: pos: id:
     let
-      own = vs: concatLists (map (v: if v.own ? ${id} then [ v.own.${id} ] else [ ]) vs);
-      held = v: v.includes.held.${id} or [ ];
+      inTable =
+        table:
+        if table ? ${id} then
+          [ table.${id} ]
+        else if loadTime then
+          [ ]
+        else
+          concatMap (p: if table ? ${p} then inTable table.${p} else [ ]) places;
+      own = concatMap (v: inTable v.own);
+      held =
+        v:
+        let
+          index = v.includes.held;
+          tables = v.returned or { };
+          returned =
+            tables.${id}
+              or (if loadTime then [ ] else concatMap (p: concatMap inTable (tables.${p} or [ ])) places);
+        in
+        if returned != [ ] then
+          map (r: {
+            inherit r;
+            view = tableless;
+          }) returned
+        else if index ? ${id} then
+          index.${id}
+        else if loadTime then
+          [ ]
+        else
+          concatMap (
+            p:
+            concatMap (
+              h:
+              map (r: {
+                inherit r;
+                inherit (h) view;
+              }) (inTable h.r)
+            ) (index.${p} or [ ])
+          ) places;
+      # a returned module's place in the walk: its records are told, and nothing stands below it
+      tableless = {
+        own = { };
+        keys = { };
+        includes = {
+          views = [ ];
+          held = { };
+        };
+      };
       none = {
         found = [ ];
         reached = [ ];
@@ -347,21 +382,31 @@ let
       found = own [ start ] ++ r.found;
       reached = [ start ] ++ r.reached;
       coerced =
-        i:
+        ask: i:
         if i < 0 then
           [ ]
         else
           let
-            hs = held (elemAt reached i);
+            hs = ask (elemAt reached i);
           in
-          if hs != [ ] then map (h: h.r) hs else coerced (i - 1);
+          if hs != [ ] then map (h: h.r) hs else coerced ask (i - 1);
+      readable =
+        v:
+        let
+          hs = builtins.tryEval (held v);
+        in
+        if hs.success then hs.value else [ ];
+      last = length reached - 1;
+      told = coerced readable last;
     in
     if pos == [ ] || start == null then
       [ ]
     else if found != [ ] || loadTime then
       found
+    else if told != [ ] then
+      told
     else
-      coerced (length reached - 1);
+      coerced held last;
 
   # Every identifier a root table registers (the `lambdas` the framework reads): the loader's records in
   # the root's site tables, and every record in every aspect table the root's collections reach, once each. An
@@ -371,12 +416,27 @@ let
   registrations =
     l:
     let
+      # a table's records, those under a condition among them (`tableAtOf`)
+      listed =
+        table:
+        concatMap (
+          k:
+          if isSite k then
+            listed table.${k}
+          else
+            [
+              {
+                name = k;
+                value = table.${k};
+              }
+            ]
+        ) (attrNames table);
       ids =
         v:
-        map (k: {
-          name = k;
-          value = v.own.${k};
-        }) (attrNames v.own)
+        listed v.own
+        ++ concatLists (
+          builtins.attrValues (mapAttrs (k: concatMap (r: listed { ${k} = r; })) (v.returned or { }))
+        )
         ++ concatLists (map ids (v.includes.views ++ filter (x: x != null) (builtins.attrValues v.keys)));
       inTables = concatLists (
         map (k: concatLists (map ids (filter (x: x != null) (builtins.attrValues l.${k})))) (
@@ -388,7 +448,7 @@ let
         ++ map (k: { ${k} = l.${k}; }) (filter (k: !(isAddress k)) (attrNames l))
         ++ map (p: { ${p.name} = p.value; }) inTables
       );
-      dup = filter (k: builtins.any (r: r != head byId.${k}) byId.${k}) (attrNames byId);
+      dup = filter (k: builtins.any (r: r ? differing || r != head byId.${k}) byId.${k}) (attrNames byId);
     in
     if dup != [ ] then
       throw "gen-rules.registrations: duplicate-registration: ${builtins.toJSON dup} are registered by records that differ"
@@ -398,7 +458,7 @@ let
   # S1 arm (a): the names under which `cnf.aspectModules` mounts gen-rules' registration table inside the
   # aspect submodule (`lambdasMount`). Read here, from the cnf both sites hand the walk, so the loader and
   # the door carry the same key by construction.
-  mountKey = "gen-rules.lambdasMount";
+  mountKey = aspects.tableMount;
   mountsOf =
     cnf:
     map (m: head (attrNames m.options)) (
@@ -450,8 +510,65 @@ let
             bad = [ ];
           };
 
-      aspectAt =
-        pos: v:
+      # A property over aspect content. In a module function's result (`mode.discharges`) the closures under a condition
+      # are one entry of `found`, `{ place; found; }`: their own table, named by the condition's position. So listing the
+      # function's table asks no condition, and the condition is asked before what stands under it is opened, by a lookup
+      # that goes there. One that fails leaves nothing to register. The loader's own walk asks no condition.
+      underAt =
+        pos: v: k:
+        let
+          w = wrapperAt pos v k;
+        in
+        if mode.discharges or false && v._type == "if" then
+          w
+          // {
+            found = [
+              {
+                place = pos;
+                found = if v.condition then w.found else [ ];
+              }
+            ];
+            bad = if v.condition then w.bad else [ ];
+          }
+        else
+          w;
+
+      # What a module function returned says so on each property over the aspect's own positions (gen-aspects
+      # `returnedMark`), for the one reader that ranks without it (lib/guard.nix `foldIncludes`).
+      returnedOne = if mode.returned or false then { ${aspects.returnedMark} = true; } else { };
+      propertyAt =
+        pos: v: k:
+        let
+          w = underAt pos v k;
+        in
+        if mode.returned or false then w // { value = w.value // returnedOne; } else w;
+
+      # A POSITION BELOW NESTED KEYS is kept as steps `up` to where its list was last written, and its own list is built
+      # once, where a closure asks for it: a list built from its parent's copies it at every level, quadratic in the
+      # depth. `key` counts the steps.
+      placeOf = pos: {
+        key = 0;
+        inherit pos;
+      };
+      stepTo = up: seg: {
+        key = up.key + 1;
+        inherit up seg;
+        pos = (if up ? up then posOf up else up.pos) ++ [ seg ];
+      };
+      upOf = { up, ... }: [ up ];
+      posOf =
+        up:
+        let
+          cells = builtins.genericClosure {
+            startSet = [ up ];
+            operator = c: if c ? up then upOf c else [ ];
+          };
+          n = length cells - 1;
+        in
+        (elemAt cells n).pos ++ genList (i: (elemAt cells (n - 1 - i)).seg) n;
+      aspectAt = pos: aspectBelow (placeOf pos);
+      aspectBelow =
+        place: v:
         if isFunction v then
           # A module function at an aspect position is NOT entered (design Section 3 (b)): where the
           # framework mounts the table in the aspect submodule (S1 arm (a)), it is wrapped so that its
@@ -461,14 +578,14 @@ let
           if isModuleFn v then
             if mode ? moduleFn then
               {
-                value = mode.moduleFn pos v;
+                value = mode.moduleFn place.pos v;
                 found = [ ];
                 bad = [ ];
               }
             else
               leaf v
           else
-            closureAt pos v
+            closureAt place.pos v
         else if isAttrs v && v ? __functor then
           # den v1's `__functor` aspect form is the framework's vocabulary (design open item 9): the
           # loader carries it unlowered; in the door's output it is a function gen-aspects would hold.
@@ -478,7 +595,7 @@ let
               found = [ ];
               bad = [
                 {
-                  inherit pos;
+                  inherit (place) pos;
                   why = "a `__functor` record at an aspect position (design open item 9: the framework's vocabulary)";
                 }
               ];
@@ -488,11 +605,148 @@ let
         else if aspects.isGuardLeaf v || (isAttrs v && v ? __bodyTerm) then
           leaf v
         else if isAttrs v && v ? _type then
-          wrapperAt pos v aspectAt
+          if carries && (v._type == "override" || v._type == "order") then
+            # the option takes this property off, and reads what is left as the aspect's configuration
+            let
+              w = contentAt (place.pos ++ [ "content" ]) v.content;
+              # an order below the priority is taken off too, so it stays outermost: a merge around it would have none
+              # of its own, and the order be read as a key of the aspect
+              under =
+                w:
+                if w.lifted != null && w.value ? _type && w.value._type == "order" then
+                  w.value
+                  // {
+                    content = under {
+                      value = w.value.content;
+                      lifted = w.lifted.content;
+                    };
+                  }
+                else
+                  withLifted w;
+            in
+            w // { value = v // { content = under w; } // returnedOne; }
+          else
+            propertyAt place.pos v aspectAt
         else if isAttrs v then
-          attrsAt pos v
+          (
+            let
+              w = attrsBelow place v;
+            in
+            if w.lifted == null then w else w // { value = withLifted w; }
+          )
         else
           leaf v;
+
+      # THE LIFTED NODES of an aspect's own definitions are handed over beside its `includes`, in the
+      # `handed` field of the mounted table. A property over the aspect's CONFIGURATION is pushed down to every key, so a priority there would rank
+      # them again: `contentAt` lowers a configuration and returns them in `lifted`, unplaced, under the properties
+      # they were written under, as data; `withLifted` puts them beside the configuration.
+      table = if tableKeys == [ ] then null else head tableKeys;
+      carries = !(mode.strict or false) && table != null;
+      contentAt =
+        pos: v:
+        if isAttrs v && !(v ? __functor) && !(aspects.isGuardLeaf v) && !(v ? __bodyTerm) then
+          if !(v ? _type) then
+            attrsAt pos v
+          else if v._type == "merge" then
+            (
+              let
+                ws = genList (
+                  i:
+                  contentAt (
+                    pos
+                    ++ [
+                      "contents"
+                      i
+                    ]
+                  ) (elemAt v.contents i)
+                ) (length v.contents);
+              in
+              combine ws
+              // {
+                value = v // { contents = map (w: w.value) ws; } // returnedOne;
+                lifted = v // {
+                  contents = map (w: w.lifted) (filter (w: w.lifted != null) ws);
+                };
+              }
+            )
+          else if
+            elem v._type [
+              "if"
+              "override"
+              "order"
+            ]
+          then
+            (
+              let
+                w = contentAt (pos ++ [ "content" ]) v.content;
+              in
+              w
+              // (
+                # asked where the closures under it are looked up, never to name the result's keys (`underAt`)
+                if mode.discharges or false && v._type == "if" then
+                  {
+                    found = [
+                      {
+                        place = pos;
+                        found = if v.condition then w.found else [ ];
+                      }
+                    ];
+                    bad = if v.condition then w.bad else [ ];
+                  }
+                else
+                  { }
+              )
+              // {
+                value = v // { content = w.value; } // returnedOne;
+                lifted = if w.lifted == null then null else v // { content = w.lifted; };
+              }
+            )
+          else
+            leaf v // { lifted = null; }
+        else
+          aspectAt pos v // { lifted = null; };
+      withLifted =
+        w:
+        let
+          handed = {
+            handed = [ w.lifted ];
+          };
+          own = {
+            ${table} = handed;
+          };
+        in
+        if w.lifted == null then
+          w.value
+        else if !(w.value ? _type) then
+          w.value
+          // {
+            ${table} =
+              if !(w.value ? ${table}) then
+                handed
+              else if isAttrs w.value.${table} && !(w.value.${table} ? _type) then
+                w.value.${table} // handed
+              else
+                merge.mkMerge [
+                  w.value.${table}
+                  handed
+                ];
+          }
+        else if w.value._type == "merge" then
+          w.value // { contents = w.value.contents ++ [ own ]; }
+        else if w.value._type == "if" then
+          w.value
+          // {
+            content = withLifted {
+              value = w.value.content;
+              lifted = w.lifted.content;
+            };
+          }
+        else
+          merge.mkMerge [
+            w.value
+            own
+          ];
 
       # An aspect COLLECTION (the loader's aspect paths): each key names an aspect, so it is never
       # classified as a class key, `includes` or the mounted table; that happens at a node only. `homes`
@@ -541,12 +795,13 @@ let
         else
           leaf v;
 
+      # `def` holds the list `v`
       includesAt =
-        pos: v:
+        def: pos: v:
         if isAttrs v && v ? _type then
-          wrapperAt pos v includesAt
+          propertyAt pos v (includesAt def)
         else if isList v then
-          listAt pos v
+          listAt pos (if mode.strict or false then aspects.arriving def v else v)
         else if mode.strict or false then
           dataAt pos v
         else
@@ -555,7 +810,9 @@ let
       listAt =
         pos: xs:
         let
-          ws = genList (i: aspectAt (pos ++ [ i ]) (elemAt xs i)) (length xs);
+          # an element is an aspect of its own
+          elementAt = if mode ? returned then (walk (removeAttrs mode [ "returned" ])).aspectAt else aspectAt;
+          ws = genList (i: elementAt (pos ++ [ i ]) (elemAt xs i)) (length xs);
         in
         combine ws // { value = map (w: w.value) ws; };
 
@@ -661,7 +918,7 @@ let
         {
           value =
             if liftable then
-              { }
+              { key = "gen-rules.slot:${mode.idOf pos p}"; }
             else if refused && !(mode.strict or false) then
               throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: ${why}; declare a module function of `cnf.moduleArgs`, or a closure at an aspect position"
             else
@@ -683,12 +940,12 @@ let
         };
 
       # `{ <class> = f; }`, f over coordinates C and module args M, becomes the aspect-position closure
-      # `{ C }: { <class>.imports = [ <f with C applied, M kept> ]; }` (gate v2 G3): a door node in
+      # `{ C }: { <class> = <f with C applied, M kept>; }` (gate v2 G3): a door node in
       # `includes`. The class value is aspect content whatever formals remain, so a coordinate-only f
       # (M empty, not a module function of `cnf.moduleArgs` [gate v1 Q7]) lifts as any other does. A
       # class-key `mkIf` the closure was written under wraps the class value (`l.wrap`).
       liftOf =
-        k: l:
+        mark: k: l:
         let
           margs = removeAttrs l.pattern.formals l.coords;
           # the coordinates the context holds: a defaulted one absent there takes its default
@@ -699,16 +956,22 @@ let
         in
         {
           __functionArgs = genAttrs l.coords (n: l.pattern.formals.${n});
-          __functor = _: ctx: {
-            ${k} = l.wrap {
-              imports = [
-                {
-                  __functionArgs = margs;
-                  __functor = _: m: l.fn (give (m // coordsOf ctx));
-                }
-              ];
-            };
-          };
+          __functor =
+            _: ctx:
+            {
+              ${k} = l.wrap {
+                __lift = "gen-rules.slot:${mode.idOf l.pos l.pattern}";
+                __functionArgs = margs;
+                __functor = _: m: l.fn (give (m // coordsOf ctx));
+              };
+            }
+            # one fired inside the output that holds it keeps its mark (`attrsAt`)
+            // (
+              if mode.strict or false && table != null then
+                { ${table}.mark = "${mark} ${builtins.toJSON (attrNames (coordsOf ctx))}"; }
+              else
+                { }
+            );
         };
 
       # In the door's output (mode.strict) a closure's position is the address it stands at in the
@@ -717,22 +980,27 @@ let
       # (Section 3 (d)). The two differ only where a lift moves a definition: the lifted node stands in
       # `includes`, after the aspect's own elements, and a wrapped `includes` beside it stands inside
       # the merge the lift adds (`contents` 0, the lifted nodes `contents` 1).
-      attrsAt =
-        pos: v:
+      attrsAt = pos: attrsBelow (placeOf pos);
+      attrsBelow =
+        place: v:
         let
           addressed = mode.strict or false;
-          inc = v.includes or [ ];
+          inc =
+            if addressed && isList (v.includes or null) then
+              aspects.arriving v v.includes
+            else
+              v.includes or [ ];
           lifted = builtins.concatMap (k: map (l: { inherit k l; }) ws.${k}.lifts) classKeys;
           landing =
             n:
             if isList inc then
-              pos
+              place.pos
               ++ [
                 "includes"
                 (length inc + n)
               ]
             else
-              pos
+              place.pos
               ++ [
                 "includes"
                 "contents"
@@ -749,8 +1017,8 @@ let
               # entered (its closures are registrations already).
               leaf c
             else if k == "includes" then
-              includesAt (
-                pos
+              includesAt v (
+                place.pos
                 ++ [ k ]
                 ++ (
                   if addressed && !(isList c) && lifted != [ ] then
@@ -763,11 +1031,11 @@ let
                 )
               ) c
             else if cat == "class" then
-              classAt (pos ++ [ k ]) c
+              classAt (place.pos ++ [ k ]) c
             else if cat == null then
-              aspectAt (pos ++ [ k ]) c
+              aspectBelow (stepTo place k) c
             else if mode.strict or false then
-              dataAt (pos ++ [ k ]) c
+              dataAt (place.pos ++ [ k ]) c
             else
               leaf c
           ) v;
@@ -777,17 +1045,81 @@ let
             let
               x = elemAt lifted n;
             in
-            closureAt (if addressed then landing n else x.l.pos) (liftOf x.k x.l)
+            closureAt (if addressed then landing n else x.l.pos) (liftOf mark x.k x.l)
           ) (length lifted);
           base = if ws ? includes then ws.includes.value else [ ];
-          extra = map (w: w.value) liftWalks;
+          # in the door's output a lifted node keeps its address in `includes`, marked for the law that folds the output
+          # with other definitions (gen-aspects lib/place-lifted.nix `splitMarked`)
+          extra = map (
+            w: if addressed && isAttrs w.value then w.value // { lifted = mark; } else w.value
+          ) liftWalks;
+          # in a wrapped `includes` the nodes stand in a list of their own
+          mark = if v ? includes && isList inc then "beside" else "alone";
+          own = mapAttrs (_: w: w.value) ws;
         in
         combine (builtins.attrValues ws ++ liftWalks)
         // {
+          # one definition's lifted nodes and its `includes` as written. An aspect carried by value brings the
+          # nodes its own definitions placed, in its list, so what it handed over before is dropped.
+          lifted =
+            if carries && (classKeys != [ ] || ws ? includes) then
+              {
+                nodes =
+                  genList (
+                    n:
+                    let
+                      w = elemAt liftWalks n;
+                      x = elemAt lifted n;
+                    in
+                    w.value
+                    // {
+                      slot = (head w.found).id;
+                      # the slot it left in its class value, which speaks for it where it cannot be delivered
+                      holds = {
+                        class = x.k;
+                        slot = "gen-rules.slot:${mode.idOf x.l.pos x.l.pattern}";
+                        # the coordinates it reads, true where one has a default
+                        reads = genAttrs x.l.coords (n: x.l.pattern.formals.${n});
+                      };
+                    }
+                  ) (length liftWalks)
+                  # beside a class value taken from another aspect: the definition, for the functions its list brought
+                  # (gen-aspects lib/place-lifted.nix `broughtBy`)
+                  ++ (
+                    if
+                      ws ? includes
+                      && builtins.any (
+                        k: v.${k} ? imports || v.${k} ? key || v.${k} ? _type && aspects.mayHoldSlot v.${k}
+                      ) classKeys
+                    then
+                      [
+                        {
+                          brought = v;
+                          at = mode.idOf place.pos { reads = null; };
+                        }
+                      ]
+                    else
+                      [ ]
+                  );
+              }
+              // (if ws ? includes then { includes = base; } else { })
+            else
+              null;
           value =
-            mapAttrs (_: w: w.value) ws
+            (
+              if table != null && v ? ${table} && isAttrs v.${table} && v.${table} ? handed then
+                # a finished aspect, taken by value, with what it handed over (gen-aspects lib/place-lifted.nix `listedBack`)
+                own
+                // {
+                  ${table} = removeAttrs v.${table} [ "handed" ] // {
+                    taken = v.${table}.taken or v.${table}.handed;
+                  };
+                }
+              else
+                own
+            )
             // (
-              if classKeys == [ ] then
+              if classKeys == [ ] || carries || (addressed && extra == [ ] && !(ws ? includes)) then
                 { }
               else
                 {
@@ -810,6 +1142,7 @@ let
     {
       inherit
         aspectAt
+        contentAt
         collectionAt
         listAt
         wrapperAt
@@ -819,6 +1152,7 @@ in
 {
   inherit
     walk
+    genAttrs
     addressKey
     prefixKeys
     siteKeys

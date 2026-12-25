@@ -305,7 +305,7 @@ in
       in
       {
         expr = {
-          table = map builtins.attrNames (builtins.attrValues out.lambdas);
+          table = map builtins.attrNames (builtins.attrValues out.lambdas.records);
           forces = !(w.throws out.lambdas);
         };
         expected = {
@@ -374,9 +374,9 @@ in
           in
           {
             fired = if w.throws fired then "refused" else fired;
-            # a load-time pair conflicts in the root table; an in-result pair lives in two aspect
-            # tables, which the door unites on the closure's position (`duplicate-registration`), and
-            # the enumerator unites by the door's `==`, so it splits as the door does
+            # a load-time pair conflicts in the root table; an in-result pair stands in the one
+            # table of the aspect both applications define, as one record that says so, which the door and the
+            # enumerator refuse
             root = !(w.throws r.config.lambdas);
             ids =
               if w.throws (m.registered r.config.lambdas) then
@@ -986,12 +986,10 @@ in
         };
       };
 
-    # gen-aspects coerces a module function written beside a second definition of its aspect into an
-    # element of that aspect's `includes` (T4, `../../lib/walk.nix` `tableAt`), so its closures register
-    # in the element's table while their sites read the aspect. The door finds them there, for a class
-    # key and a nested aspect alike, and doing so reads only the coerced aspect's own `includes`: a
-    # throwing condition on another aspect's include is not forced.
-    test-a-coerced-module-functions-closure-is-found-in-its-include-element =
+    # A module function written beside a second definition of its aspect is a definition of that aspect, so
+    # its closures register in the aspect's own table. The door finds them there, for a class key and a
+    # nested aspect alike, and reads no other aspect: a throwing condition on its include is not forced.
+    test-a-module-functions-closure-beside-a-second-definition-is-found-in-its-aspect =
       let
         coord = { bobbin, pkgs, ... }: { marker = "delivered"; };
         second = a: { aspects.${a}.description = "second"; };
@@ -1012,7 +1010,7 @@ in
           nested = fireIn [
             { aspects.main = { config, ... }: { sub.includes = [ inner ]; }; }
             (second "main")
-          ] "main" (a: guardsIn (builtins.head a.includes).sub);
+          ] "main" (a: guardsIn a.sub);
           otherCondition = fireIn [
             { aspects.side = { config, ... }: { nixos = coord; }; }
             (second "side")
@@ -1024,15 +1022,10 @@ in
           ] "side" guardsIn;
         };
         expected = {
-          classKey = [
-            "includes"
-            "nixos"
-          ];
+          # what the door returned, and no `includes` nobody wrote
+          classKey = [ "nixos" ];
           nested = [ "description" ];
-          otherCondition = [
-            "includes"
-            "nixos"
-          ];
+          otherCondition = [ "nixos" ];
         };
       };
 

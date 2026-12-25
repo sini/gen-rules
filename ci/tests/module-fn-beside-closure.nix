@@ -1,9 +1,9 @@
 # S1 beside a closure: a module function `y` written at the same aspect key as a
 # context closure `x`. gen-rules lowers `x` into a door node, a guard record, so `main` is a guard
 # carrier; gen-aspects applies `y` once, in the one evaluation, in its own `includes` element (the T4
-# home, as beside a plain definition), and the carrier holds that element in a `coerced` fragment.
-# `viewOf` reads a carrier as a node whose own table is empty and whose `includes` are its coerced
-# elements, so the closure in `y`'s result registers in its element's table and the door finds it.
+# home, as beside a plain definition), and gen-aspects publishes that element among the carrier's
+# positions (`carrierPositions`). `viewOf` reads a carrier as a node whose own table is empty and whose
+# `includes` are those elements, so the closure in `y`'s result registers in its element's table and the door finds it.
 #
 # RED (measured at gen-rules 8ebc889, gen-aspects 6c9ea4e): `y` was held raw, registrations read 1 of
 # 2 and firing `main` handed the raw function onward.
@@ -137,6 +137,15 @@ let
     (declared addr)
     "T-x"
   ];
+  # a module function at an aspect position is that aspect's definition: it adds no element of its own
+  own = [
+    "G-x"
+    "T-x"
+  ];
+  ownRow = {
+    registrations = 2;
+    served = own;
+  };
   # Every description reached from `main`, firing each door node met at an aspect
   # position, an `includes` element or a nested key; a raw function there is "<raw-function>"
   render =
@@ -218,10 +227,7 @@ let
   # `other` is a carrier (`x` and a module function), and `main` carries it by value
   yAt = at: {
     key = "y-${at}";
-    config.aspects.${at} = { config, ... }: {
-      description = "Y";
-      includes = [ inner ];
-    };
+    config.aspects.${at} = { config, ... }: { includes = [ inner ]; };
   };
   otherCarrier = [
     {
@@ -281,13 +287,7 @@ in
         ];
       };
       expected = {
-        carrier = t4 [
-          "ky"
-          "aspects"
-          "main"
-          "includes"
-          0
-        ];
+        carrier = own;
         control = [
           "G-x"
           "T-x"
@@ -311,24 +311,7 @@ in
       };
       expected = {
         registrations = 3;
-        served =
-          t4 [
-            "ky"
-            "aspects"
-            "main"
-            "includes"
-            0
-          ]
-          ++ [
-            (declared [
-              "ky2"
-              "aspects"
-              "main"
-              "includes"
-              0
-            ])
-            "B-b"
-          ];
+        served = own ++ [ "B-b" ];
       };
     };
 
@@ -403,24 +386,8 @@ in
         ];
       };
       expected = {
-        fires = t4 [
-          "ky"
-          "imports"
-          0
-          "aspects"
-          "main"
-          "includes"
-          0
-        ];
-        control = t4 [
-          "ky"
-          "imports"
-          0
-          "aspects"
-          "main"
-          "includes"
-          0
-        ];
+        fires = own;
+        control = own;
       };
     };
 
@@ -433,11 +400,7 @@ in
       expr = regsServed (besideX {
         sub = fn;
       });
-      expected = appliedRow (atZ [
-        "sub"
-        "includes"
-        0
-      ]);
+      expected = ownRow;
     };
 
     # H2: `main.includes = [ fn ]`
@@ -489,12 +452,7 @@ in
           "includes"
           0
         ]);
-        deepNested = appliedRow (atZ [
-          "sub"
-          "sub2"
-          "includes"
-          0
-        ]);
+        deepNested = ownRow;
       };
     };
 
@@ -528,14 +486,6 @@ in
         served = [
           "G-x"
           "R-x"
-          (declared [
-            "kplain-sf"
-            "aspects"
-            "main"
-            "sub"
-            "includes"
-            0
-          ])
           "T-x"
         ];
       };
@@ -642,12 +592,7 @@ in
           "includes"
           0
         ]);
-        mkIfFn = appliedRow (atZ [
-          "sub"
-          "content"
-          "includes"
-          0
-        ]);
+        mkIfFn = ownRow;
         # the `mkMerge`'s raw member (`description = "S"`) is discharged and served at `sub`, as the module
         # system serves it; before, the marker was carried as data and `S` was not reached
         mkMerge =
@@ -685,6 +630,315 @@ in
           0
         ]);
       };
+    };
+
+    # K2: a priority over a module function at a nested key, alone and over a second function: the loader's result
+    # is a merge, which stands under the priority. RED before: registered, and never served.
+    test-k2-a-priority-over-a-module-function-is-served = {
+      expr = {
+        alone = regsServed (besideX {
+          sub = merge.mkForce fn;
+        });
+        overASecond =
+          let
+            named = d: { config, ... }: {
+              includes = [ ({ thimble, ... }: { description = "${d}-${thimble}"; }) ];
+            };
+          in
+          regsServed [
+            x
+            (plain "a" { sub = named "LOST"; })
+            (plain "b" { sub = merge.mkForce (named "WON"); })
+          ];
+      };
+      expected = {
+        alone = ownRow;
+        overASecond = {
+          registrations = 2;
+          served = [
+            "G-x"
+            "WON-x"
+          ];
+        };
+      };
+    };
+
+    # K4: the same priority over a function inside another function's result, whose arguments the module system gives
+    test-k4-a-priority-inside-a-functions-result-is-served = {
+      expr = regsServed (besideX ({ config, ... }: { sub = merge.mkForce (merge.mkMerge [ fn ]); }));
+      expected = ownRow;
+    };
+
+    # K6: a function's closure is registered however weak the priority it stands under, where nothing outranks it. RED
+    # before (a floor at 10000 in the fold of what functions returned): "unregistered: no closure".
+    test-k6-a-closure-under-a-very-weak-priority-is-served = {
+      expr =
+        map
+          (
+            p:
+            regsServed (besideX {
+              sub = merge.mkOverride p fn;
+            })
+          )
+          [
+            1500
+            10001
+            2000000
+          ];
+      expected = [
+        ownRow
+        ownRow
+        ownRow
+      ];
+    };
+
+    # K7: what a function switches off is never opened, whole or at a key, with a guard beside it or not. RED before:
+    # listing the function's table opened it, and every reader of the aspect was refused.
+    test-k7-content-a-function-switches-off-is-not-opened = {
+      expr =
+        let
+          opened = throw "opened";
+          each = v: {
+            alone = served (F [
+              (plain "a" ({ config, ... }: v))
+              (plain "b" { description = "P"; })
+            ]);
+            guarded = servedAll [
+              (xsW (_: { }))
+              (plain "a" ({ config, ... }: v))
+            ];
+          };
+          served = f: render f f.r.config.aspects.main;
+        in
+        {
+          class = each (merge.mkIf false { nixos = opened; });
+          includes = each (merge.mkIf false { includes = opened; });
+          nested = each (merge.mkIf false { sub = opened; });
+          key = each { sub = merge.mkIf false { low = opened; }; };
+          inMerge = each (
+            merge.mkMerge [
+              (merge.mkIf false { includes = opened; })
+              { includes = [ ]; }
+            ]
+          );
+        };
+      expected =
+        let
+          v = {
+            alone = [ "P" ];
+            guarded = [ "G-x" ];
+          };
+        in
+        {
+          class = v;
+          includes = v;
+          # the nested aspect stands, empty: nobody wrote into it
+          nested = v // {
+            alone = [
+              "P"
+              "Aspect sub"
+            ];
+          };
+          key = v // {
+            alone = [
+              "P"
+              "Aspect sub"
+            ];
+          };
+          inMerge = v;
+        };
+    };
+
+    # K8: a condition in a function's result is asked by a lookup of what stands under it, and by no other: a guard
+    # beside the function, a closure elsewhere in the same result and one at a sibling key are served, as in the plain
+    # form. A closure under a condition that holds is served too. RED before: listing the function's table asked it.
+    test-k8-a-condition-in-a-function-is-asked-only-on-its-own-way = {
+      expr =
+        let
+          asked = merge.mkIf (throw "asked");
+          at =
+            keys: v:
+            let
+              f = F [
+                (xsW (_: { }))
+                (plain "a" v)
+              ];
+              fire = a: if m.isGuard a then f.fire ctx a else a;
+              here = builtins.foldl' (a: k: fire a.${k}) (fire f.r.config.aspects.main) keys;
+              r = builtins.tryEval (
+                let
+                  l = [
+                    (here.description or "-")
+                  ]
+                  ++ map (e: (f.fire ctx e).description) (builtins.filter m.isGuard here.includes);
+                in
+                builtins.deepSeq l l
+              );
+            in
+            if r.success then r.value else "refused";
+          each = keys: v: {
+            function = at keys ({ config, ... }: v);
+            plain = at keys v;
+          };
+        in
+        {
+          beside = each [ ] { kid = asked { includes = [ inner ]; }; };
+          sameResult = each [ ] {
+            includes = [ inner ];
+            kid = asked { includes = [ inner ]; };
+          };
+          siblingKey = each [ "sub" ] {
+            sub.includes = [ inner ];
+            kid = asked { includes = [ inner ]; };
+          };
+          holds = each [ "kid" ] {
+            kid = merge.mkIf true { includes = merge.mkIf true [ inner ]; };
+            sub = asked { };
+          };
+          itself = each [ "kid" ] { kid = asked { includes = [ inner ]; }; };
+          # listing every record asks the condition first: what a failing one switches off is not opened
+          listed = regs [
+            (plain "a" (
+              { config, ... }:
+              {
+                includes = [ inner ];
+                sub = merge.mkIf false { low = throw "opened"; };
+                kid = merge.mkIf true { includes = [ inner ]; };
+              }
+            ))
+          ];
+        };
+      expected =
+        let
+          same = v: {
+            function = v;
+            plain = v;
+          };
+        in
+        {
+          beside = same [ "G-x" ];
+          sameResult = same [
+            "G-x"
+            "T-x"
+          ];
+          siblingKey = same [
+            "-"
+            "T-x"
+          ];
+          holds = same [
+            "-"
+            "T-x"
+          ];
+          itself = same "refused";
+          listed = 2;
+        };
+    };
+
+    # K5: through the loader, a returned module that names its own `key` or `_file` beside plain content, and two
+    # functions importing under one key, are refused: beside a guard as without one. RED while the carrier searched
+    # for the modules a function returned: their content was gone, with no message.
+    test-k5-a-returned-modules-own-key-is-refused-with-a-guard-as-without = {
+      expr =
+        let
+          refused = mods: !(builtins.tryEval (builtins.deepSeq (servedAll mods) null)).success;
+          one = extra: [
+            (plain "a" ({ config, ... }: { includes = [ { description = "M"; } ]; } // extra))
+            (plain "b" { includes = [ ]; })
+          ];
+          two =
+            map
+              (
+                k:
+                plain k (
+                  { config, ... }: {
+                    imports = [
+                      {
+                        key = "K";
+                        includes = [ { description = "S"; } ];
+                      }
+                    ];
+                  }
+                )
+              )
+              [
+                "a"
+                "b"
+              ];
+          each = mods: {
+            alone = refused mods;
+            guarded = refused ([ (xsW (_: { })) ] ++ mods);
+          };
+        in
+        {
+          key = each (one {
+            key = "K";
+          });
+          file = each (one {
+            _file = "here";
+          });
+          one-key-twice = each two;
+          control = each (one { });
+        };
+      expected =
+        let
+          v = refused: {
+            alone = refused;
+            guarded = refused;
+          };
+        in
+        {
+          key = v true;
+          file = v true;
+          one-key-twice = v true;
+          control = v false;
+        };
+    };
+
+    # K9: a closure a function returns at a nested key registers with the function. Another definition's list at that key
+    # that throws refuses the key's own list, and not what stands below the key. RED before: looking the closure up opened
+    # the list, and `low` was refused.
+    test-k9-a-broken-list-does-not-stop-a-closure-beside-it =
+      let
+        f = F [
+          x
+          {
+            key = "bad";
+            config.aspects.main.sub = {
+              includes = throw "BAD";
+              low.description = "LOW";
+            };
+          }
+          {
+            key = "y";
+            config.aspects.main = { config, ... }: {
+              sub = { thimble, ... }: { description = "S-${thimble}"; };
+            };
+          }
+        ];
+        sub = f.fire ctx (f.fire ctx f.r.config.aspects.main).sub;
+      in
+      {
+        expr = {
+          low = (builtins.tryEval sub.low.description).value;
+          list = (builtins.tryEval (builtins.deepSeq sub.includes true)).success;
+        };
+        expected = {
+          low = "LOW";
+          list = false;
+        };
+      };
+    # K3: the door finds a nested function's closure at its own position, and reads no list above it
+    test-k3-a-nested-functions-closure-reads-no-list-above = {
+      expr =
+        let
+          f = F [
+            x
+            (plain "a" { sub = fn; })
+            (plain "b" { includes = throw "main's own includes were read"; })
+          ];
+        in
+        render f (f.fire ctx (carrierOf f)).sub;
+      expected = [ "T-x" ];
     };
 
     # A property over raw content at a nested key of a plain definition is discharged
@@ -806,8 +1060,8 @@ in
       expected = [ "description" ];
     };
 
-    # Include order: the typed positions are one fragment, placed at the first definition that is not
-    # the fired record, so plain includes precede the fired record's; T4 keeps definition order.
+    # Include order: every definition keeps its place, the fired record between two plain ones, as T4's do.
+    # RED: the plain definitions' `includes` joined at the first of them (`A`, `B`, `X-x`).
     test-the-include-order-against-t4 = {
       expr = {
         carrier = servedAll [
@@ -829,8 +1083,8 @@ in
         carrier = [
           "G-x"
           "A"
-          "B"
           "X-x"
+          "B"
         ];
         t4 = [
           "P"
@@ -851,7 +1105,6 @@ in
         served = [
           "Aspect main"
           "G-x"
-          "Y"
           "T-x"
         ];
       };
@@ -875,16 +1128,8 @@ in
       );
       expected = [
         "Aspect main"
-        (declared [
-          "kmainFn"
-          "aspects"
-          "main"
-          "includes"
-          0
-        ])
         "M-b"
         "G-x"
-        "Y"
         "T-x"
       ];
     };
@@ -898,33 +1143,62 @@ in
       expected = {
         value = [
           "G-x"
-          "Y"
           "T-x"
         ];
         sub = [
           "Aspect main"
           "G-x"
-          "Y"
           "T-x"
         ];
       };
     };
 
-    # D4: as one of several definitions, its fragments spliced
+    # D4: as one of several definitions, its fragments spliced at its own definition's place. That definition
+    # stands in an imported module, which the module system reads after `q`'s, so `Q` comes first; `t4` is the
+    # same two modules with a plain value in place of the carrier.
     test-d4-a-carrier-beside-a-plain-definition-is-spliced = {
-      expr = servedAll (
-        otherCarrier
-        ++ [
-          (ref "value")
-          (plain "q" { includes = [ (q "Q") ]; })
-        ]
-      );
-      expected = [
-        "G-x"
-        "Y"
-        "T-x"
-        "Q"
-      ];
+      expr =
+        let
+          beside = plain "q" { includes = [ (q "Q") ]; };
+        in
+        {
+          carrier = servedAll (
+            otherCarrier
+            ++ [
+              (ref "value")
+              beside
+            ]
+          );
+          t4 = servedAll [
+            {
+              key = "ref";
+              imports = [
+                (
+                  { config, ... }:
+                  {
+                    config.aspects.main = {
+                      description = "P";
+                      includes = [ (q "Y") ];
+                    };
+                  }
+                )
+              ];
+            }
+            beside
+          ];
+        };
+      expected = {
+        carrier = [
+          "G-x"
+          "Q"
+          "T-x"
+        ];
+        t4 = [
+          "P"
+          "Q"
+          "Y"
+        ];
+      };
     };
   };
 }
