@@ -105,6 +105,57 @@ in
       expected = [ ];
     };
 
+    # the gate's shrink (den-hoag-7z9yc (d) review): an `includes` a closure does write, `[ ]` at the
+    # default priority or under `mkForce`, is a definition, kept in the door's output and outranking a
+    # `mkDefault` list written beside it
+    test-an-authored-empty-list-is-kept-and-outranks-a-default = {
+      expr = {
+        alone = (fired [ (def "b" ({ thimble, ... }: { includes = [ ]; })) ]) ? includes;
+        plain = firedIncludes [
+          (def "a" (
+            { thimble, ... }:
+            {
+              includes = merge.mkDefault [ (el "Y-${thimble}") ];
+              nixos.marker = "a";
+            }
+          ))
+          (def "b" ({ thimble, ... }: { includes = [ ]; }))
+        ];
+        forced = firedIncludes [
+          (def "a" (
+            { thimble, ... }:
+            {
+              includes = merge.mkDefault [ (el "Y-${thimble}") ];
+              nixos.marker = "a";
+            }
+          ))
+          (def "b" ({ thimble, ... }: { includes = merge.mkForce [ ]; }))
+        ];
+        beside-content = firedIncludes [
+          (def "a" (
+            { thimble, ... }:
+            {
+              includes = merge.mkDefault [ (el "Y-${thimble}") ];
+              nixos.marker = "a";
+            }
+          ))
+          (def "b" (
+            { thimble, ... }:
+            {
+              includes = [ ];
+              nixos.marker = "b";
+            }
+          ))
+        ];
+      };
+      expected = {
+        alone = true;
+        plain = [ ];
+        forced = [ ];
+        beside-content = [ ];
+      };
+    };
+
     # controls that hold on main: no class key beside it, and the definition alone
     test-default-list-beside-nothing-or-alone = {
       expr = {
