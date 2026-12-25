@@ -689,7 +689,23 @@ in
 
     # A property over raw content at a nested key of a plain definition is discharged
     # by the carrier's content law, beside the fired record's own nested content, as T4 discharges it.
-    # n4f (`mkIf false`, nothing beside it) is ci/tests-error.nix; n4m is K1's `mkMerge` arm.
+    # n4m is K1's `mkMerge` arm.
+    # n4f: `mkIf false`, nothing beside it: the fired carrier keeps the key, empty, as its T4 twin does (RED,
+    # gen-merge's nested discharge reverted: `S` served)
+    test-n4f-a-false-conditional-at-a-nested-key-is-empty = {
+      expr =
+        let
+          off = besideX { sub = merge.mkIf false { description = "S"; }; };
+        in
+        {
+          inherit (firedMain off) sub;
+          served = servedAll off;
+        };
+      expected = {
+        sub = { };
+        served = [ "G-x" ];
+      };
+    };
     # n10f: `mkIf false` beside the fired `sub` drops `S` (RED: `S` served)
     test-n10f-a-false-conditional-beside-fired-nested-content-is-dropped = {
       expr =
