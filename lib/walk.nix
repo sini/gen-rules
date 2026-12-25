@@ -781,18 +781,27 @@ let
           ) (length lifted);
           base = if ws ? includes then ws.includes.value else [ ];
           extra = map (w: w.value) liftWalks;
+          # A definition that wrote no `includes` and lifts nothing defines none, so it enters no
+          # priority contest, as an option a nixpkgs definition leaves unset contributes nothing to it.
+          # The loader writes the key wherever a class key is, so the key set never waits on a class
+          # value, and the empty `mkMerge` there discharges to no definition. The door's output is read
+          # as it stands where it is one aspect's only body, so the key is left out there; the door has
+          # already forced every lift before it returns (`found`), so that adds no strictness.
+          undefined = !(ws ? includes) && extra == [ ];
         in
         combine (builtins.attrValues ws ++ liftWalks)
         // {
           value =
             mapAttrs (_: w: w.value) ws
             // (
-              if classKeys == [ ] then
+              if classKeys == [ ] || (mode.strict or false) && undefined then
                 { }
               else
                 {
                   includes =
-                    if extra == [ ] then
+                    if undefined then
+                      merge.mkMerge [ ]
+                    else if extra == [ ] then
                       base
                     else if isList base then
                       base ++ extra

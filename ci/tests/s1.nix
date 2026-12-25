@@ -990,10 +990,13 @@ in
     # element of that aspect's `includes` (T4, `../../lib/walk.nix` `tableAt`), so its closures register
     # in the element's table while their sites read the aspect. The door finds them there, for a class
     # key and a nested aspect alike, and doing so reads only the coerced aspect's own `includes`: a
-    # throwing condition on another aspect's include is not forced.
+    # throwing condition on another aspect's include is not forced. Each fired output is read for what
+    # the closure delivers (the lifted class module's `marker`, the nested closure's `description`),
+    # and for its key set: the closure wrote no `includes`, so its output holds none, never a forged
+    # `[ ]` that would outrank a lower-priority list written beside it (den-hoag-7z9yc (d)).
     test-a-coerced-module-functions-closure-is-found-in-its-include-element =
       let
-        coord = { bobbin, pkgs, ... }: { marker = "delivered"; };
+        coord = { bobbin, pkgs, ... }: { marker = "delivered-${bobbin}"; };
         second = a: { aspects.${a}.description = "second"; };
         fireIn =
           mods: a: pick:
@@ -1001,7 +1004,13 @@ in
             f = framework { modules = mods; };
             o = f.fire ctx (builtins.head (pick f.r.config.aspects.${a}));
           in
-          if w.throws o then "THROWS" else builtins.attrNames o;
+          if w.throws o then
+            "THROWS"
+          else
+            {
+              keys = builtins.attrNames o;
+              delivered = if o ? nixos then classMarker o.nixos else o.description or "-";
+            };
       in
       {
         expr = {
@@ -1024,15 +1033,18 @@ in
           ] "side" guardsIn;
         };
         expected = {
-          classKey = [
-            "includes"
-            "nixos"
-          ];
-          nested = [ "description" ];
-          otherCondition = [
-            "includes"
-            "nixos"
-          ];
+          classKey = {
+            keys = [ "nixos" ];
+            delivered = "delivered-b";
+          };
+          nested = {
+            keys = [ "description" ];
+            delivered = "T-x";
+          };
+          otherCondition = {
+            keys = [ "nixos" ];
+            delivered = "delivered-b";
+          };
         };
       };
 
