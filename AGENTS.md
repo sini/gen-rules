@@ -81,7 +81,8 @@ nowhere (`ci/tests/purity.nix`).
   refId's whole grammar (`rxDeclared`, `rxNested` in `lib/apply.nix`) before any decode. A prefix
   match aborts on `{"declared":` (`ci/tests/door.nix`, `test-door-not-a-registration`).
 - **The aspect's attribute set must never depend on a class value.** A lifted class key keeps its name
-  with value `{ }`, and an aspect with a class key always carries `includes`. Removing the key made
+  with value `{ }`, and an aspect with a class key carries `includes`, except under `mode.strict`,
+  where a definition that writes no `includes` carries none (`lib/walk.nix`). Removing the key made
   `attrNames` force every class value (`test-lower-lazy-class-values`).
 - **A `#` inside a string literal blinds the purity scan's comment strip.** The inline-import key
   separator is spelled by its code point (`anonImport` in `lib/defunctionalize.nix`).
