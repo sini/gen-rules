@@ -51,7 +51,12 @@ let
           inherit declared;
           key = "s1:${toString i}";
           lambdasPath = at;
-          aspectPaths = [ [ "aspects" ] ];
+          aspectPaths = [
+            {
+              path = [ "aspects" ];
+              retainsLifts = true;
+            }
+          ];
         };
       r = merge.evalModuleTree { } (
         [

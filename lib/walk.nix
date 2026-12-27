@@ -803,6 +803,14 @@ let
                       merge.mkMerge [ ]
                     else if extra == [ ] then
                       base
+                    # the door's output is its node's only body, so a plain list there is in no
+                    # contest and keeps the shape its scope positions address (`landing`)
+                    else if
+                      merge ? liftedMerge
+                      && ((mode.retainsLifts or false) || (mode.strict or false))
+                      && !(addressed && isList inc)
+                    then
+                      merge.liftedMerge (ws ? includes) base extra
                     else if isList base then
                       base ++ extra
                     else

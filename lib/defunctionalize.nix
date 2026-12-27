@@ -183,6 +183,32 @@ let
           head mounts
         else
           throw "gen-rules.defunctionalize: `cnf.aspectModules` holds ${toString (length mounts)} `lambdasMount` entries (${builtins.concatStringsSep ", " mounts}): a framework mounts gen-rules' registration table once.";
+      moduleFnAt =
+        k: retainsLifts: pos: f:
+        { config, ... }:
+        {
+          imports = [
+            {
+              __functionArgs = builtins.functionArgs f;
+              __functor =
+                _: args:
+                lowerModule {
+                  base = pos;
+                  # the applied result is the aspect NODE itself
+                  entry = "aspectAt";
+                  # the aspect a module function was written at keeps its mount's statement
+                  aspectPaths = [
+                    {
+                      path = [ ];
+                      inherit retainsLifts;
+                    }
+                  ];
+                  rulePaths = [ ];
+                  lambdasPath = [ mount ];
+                } k (f args);
+            }
+          ];
+        };
       guardMode =
         k:
         {
@@ -204,26 +230,7 @@ let
               # submodule reads an attrset definition (a functor) as shorthand config, as nixpkgs'
               # submodule does, so the functor is handed over inside a lambda module, gen-aspects'
               # own `_: d.value` idiom.
-              moduleFn =
-                pos: f:
-                { config, ... }:
-                {
-                  imports = [
-                    {
-                      __functionArgs = builtins.functionArgs f;
-                      __functor =
-                        _: args:
-                        lowerModule {
-                          base = pos;
-                          # the applied result is the aspect NODE itself
-                          entry = "aspectAt";
-                          aspectPaths = [ [ ] ];
-                          rulePaths = [ ];
-                          lambdasPath = [ mount ];
-                        } k (f args);
-                    }
-                  ];
-                };
+              moduleFn = pos: f: moduleFnAt k false pos f;
             }
         );
       # The root reaches every aspect's table through the aspect collection it lives in: one entry per
@@ -245,10 +252,25 @@ let
             { config, ... }:
             setAt lambdasPath (
               listToAttrs (
-                map (p: {
-                  name = W.addressKey p;
-                  value = W.viewOf cnf mount (getAt p config);
-                }) aspectPaths
+                map (
+                  e:
+                  let
+                    p =
+                      if isAttrs e then
+                        (
+                          if e ? path && isList e.path then
+                            e.path
+                          else
+                            throw "gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` record entry needs `path`, a list of attribute names"
+                        )
+                      else
+                        e;
+                  in
+                  {
+                    name = W.addressKey p;
+                    value = W.viewOf cnf mount (getAt p config);
+                  }
+                ) aspectPaths
               )
             )
           )
@@ -296,7 +318,41 @@ let
         at: k: c:
         let
           aspectSteps = map (
-            p: cfg: descend [ ] p cfg (pre: v: (W.walk (guardMode k)).${at.entry} (at.base ++ pre ++ p) v)
+            # an entry is a path, or `{ path; retainsLifts; }` (the `rulePaths` record convention): the
+            # mount's statement that its type discharges the independent class role; a bare path pays nothing
+            e: cfg:
+            if isAttrs e then
+              if
+                !(
+                  e ? path
+                  && isList e.path
+                  && (!(e ? retainsLifts) || builtins.isBool e.retainsLifts)
+                  && length (attrNames e) == (if e ? retainsLifts then 2 else 1)
+                )
+              then
+                throw "gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got ${
+                  builtins.toJSON (builtins.mapAttrs (_: v: builtins.typeOf v) e)
+                }"
+              else
+                descend [ ] e.path cfg (
+                  pre: v:
+                  (W.walk (
+                    if !(e.retainsLifts or false) then
+                      guardMode k
+                    else if mount == null then
+                      guardMode k // { retainsLifts = true; }
+                    else
+                      guardMode k
+                      // {
+                        retainsLifts = true;
+                        moduleFn = pos: f: moduleFnAt k true pos f;
+                      }
+                  )).${at.entry}
+                    (at.base ++ pre ++ e.path)
+                    v
+                )
+            else
+              descend [ ] e cfg (pre: v: (W.walk (guardMode k)).${at.entry} (at.base ++ pre ++ e) v)
           ) at.aspectPaths;
           step =
             acc: f:

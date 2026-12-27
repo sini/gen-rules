@@ -254,6 +254,46 @@ let
 in
 {
   flake.testsError = {
+    test-aspect-path-non-boolean = {
+      expr =
+        (import ./tests/_fixtures/retention.nix args {
+          entry = {
+            path = [ "aspects" ];
+            retainsLifts = "yes";
+          };
+        }).typed;
+      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got {"path":"list","retainsLifts":"string"}'';
+    };
+    test-aspect-path-unknown-field = {
+      expr =
+        (import ./tests/_fixtures/retention.nix args {
+          entry = {
+            path = [ "aspects" ];
+            retainsLifts = true;
+            mode = "x";
+          };
+        }).typed;
+      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got {"mode":"string","path":"list","retainsLifts":"bool"}'';
+    };
+    test-aspect-path-non-list = {
+      expr =
+        (import ./tests/_fixtures/retention.nix args {
+          entry = {
+            path = "aspects";
+            retainsLifts = true;
+          };
+        }).typed;
+      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got {"path":"string","retainsLifts":"bool"}'';
+    };
+    test-aspect-path-missing-path = {
+      expr =
+        (import ./tests/_fixtures/retention.nix args {
+          entry = {
+            retainsLifts = true;
+          };
+        }).typed;
+      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got {"retainsLifts":"bool"}'';
+    };
     # `lambdaPath` planted beside `lambdasPath` is refused by name through the shared check.
     test-an-unknown-option-on-defunctionalize-is-refused-by-name = {
       expr = R.defunctionalize (d5Full // { lambdaPath = [ "lambdas" ]; }) { x = 1; };
