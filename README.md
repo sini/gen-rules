@@ -46,7 +46,10 @@ door node `guard <cond> (ref r)`, where `<cond>` is `has` over the required form
 open pattern. At a class key, a function is classified by the coordinates its pattern reads: its
 required formals outside `cnf.moduleArgs`, and its defaulted ones outside them that the declared set
 names. A function reading coordinates is a closure and is lifted into `includes`; its condition is
-`has` over the required ones, and a defaulted one the context lacks takes its default. A function
+`has` over the required ones, and a defaulted one the context lacks takes its default. The lifted node
+carries `writtenAtClassKey = "<class>"`, inert data that tells it from the node of a function written in
+`includes`, so gen-aspects can refuse, by class key and argument, one inside an instance whose argument
+nothing supplies. A function
 reading none (an open pattern, `_:`, or formals that are all module arguments or undeclared
 defaulted ones) is a class module: the module slot, carried unchanged, and its arguments are the class
 module system's, so an open pattern is never handed a coordinate. At a rule position, a closure becomes a

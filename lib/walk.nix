@@ -788,8 +788,19 @@ let
             n:
             let
               x = elemAt lifted n;
+              w = closureAt (if addressed then landing n else x.l.pos) (liftOf x.k x.l);
             in
-            closureAt (if addressed then landing n else x.l.pos) (liftOf x.k x.l)
+            # THE MARK (den-hoag-m4ows): a lifted node says at which class key its function was written, as
+            # inert data beside its condition and body. In `includes` it is otherwise the node of a function
+            # written there, and the two differ where nobody supplies the argument: content of a class that
+            # cannot be delivered is refused, an included part gives nothing. gen-aspects reads it; no
+            # identifier or identity does.
+            w
+            // {
+              value = w.value // {
+                writtenAtClassKey = x.k;
+              };
+            }
           ) (length lifted);
           base = if ws ? includes then ws.includes.value else [ ];
           extra = map (w: w.value) liftWalks;

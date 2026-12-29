@@ -282,6 +282,97 @@ in
       };
     };
 
+    # A lifted node carries the class key its function was written at, at the loader and in a door's output,
+    # through `mkIf` and `mkMerge` and inside inline content; the node of a function written in `includes`
+    # carries none, though it returns the same content (den-hoag-m4ows). `fired` reads an output at a context
+    # without the coordinate, so its nodes are still there to read. RED (no mark): every `lifted` list
+    # holds nulls, and the two are one record to a reader. RED (every node marked): `written` holds "nixos".
+    test-a-lifted-node-names-the-class-key-it-was-written-at = {
+      expr =
+        let
+          marks = map (n: n.writtenAtClassKey or null);
+          at =
+            aspect:
+            let
+              f = m.framework {
+                modules = [
+                  { aspects.main = aspect; }
+                  { aspects.outer.includes = [ ({ thimble, ... }: aspect) ]; }
+                ];
+                closed = true;
+              };
+              inherit (f.r.config) aspects;
+            in
+            {
+              static = marks (guardsIn aspects.main);
+              fired = marks (flatAspect (f.fire bare (builtins.head (guardsIn aspects.outer))));
+            };
+          flatAspect =
+            a: builtins.concatMap (x: if isGuard x then [ x ] else flatAspect x) (flat (a.includes or [ ]));
+          part = { bobbin, ... }: { nixos.marker = "part-${bobbin}"; };
+        in
+        {
+          lifted = at { nixos = shapes.req; };
+          underIf = at { nixos = M.mkIf true shapes.req; };
+          merged = at {
+            nixos = M.mkMerge [
+              shapes.req
+              ({ bobbin, config, ... }: { marker = "cfgreq-${bobbin}"; })
+            ];
+          };
+          inline = at { includes = [ { nixos = shapes.req; } ]; };
+          written = at { includes = [ part ]; };
+          beside = at {
+            nixos = shapes.req;
+            includes = [ part ];
+          };
+        };
+      expected =
+        let
+          both = v: {
+            static = v;
+            fired = v;
+          };
+        in
+        {
+          lifted = both [ "nixos" ];
+          underIf = both [ "nixos" ];
+          merged = both [
+            "nixos"
+            "nixos"
+          ];
+          inline = both [ "nixos" ];
+          written = both [ null ];
+          beside = both [
+            null
+            "nixos"
+          ];
+        };
+    };
+
+    # A node that arrives marked keeps its mark: content the loader lowered, carried by value into what a
+    # function returns, is not lowered a second time.
+    test-a-marked-node-carried-by-value-keeps-its-mark = {
+      expr =
+        let
+          f = m.framework {
+            modules = [
+              { aspects.main.nixos = shapes.req; }
+              (
+                { config, ... }:
+                {
+                  aspects.outer.includes = [ ({ thimble, ... }: { inherit (config.aspects.main) includes; }) ];
+                }
+              )
+            ];
+            closed = true;
+          };
+          out = f.fire box (builtins.head (guardsIn f.r.config.aspects.outer));
+        in
+        map (n: n.writtenAtClassKey or null) (guardsIn out);
+      expected = [ "nixos" ];
+    };
+
     # C1 controls, unchanged from c7732f0: a module function of `cnf.moduleArgs`; a required coordinate
     # (declined where FALSE under a declared set, refused by name under the open world); `{ }:`.
     test-the-class-key-controls-are-unchanged = {
