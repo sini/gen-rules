@@ -555,9 +555,21 @@ let
       listAt =
         pos: xs:
         let
-          ws = genList (i: aspectAt (pos ++ [ i ]) (elemAt xs i)) (length xs);
+          ws = genList (i: elementAt (pos ++ [ i ]) (elemAt xs i)) (length xs);
         in
         combine ws // { value = map (w: w.value) ws; };
+
+      # An include ELEMENT. A declared one (gen-aspects `mkIncludeElement`, marked by the literal
+      # `true`) is the framework's own record: carried as written, its payload never read or lowered
+      # (ADR-0027). A property wrapper round one is transparent, as at every position.
+      elementAt =
+        pos: v:
+        if isAttrs v && (v.__includeElement or false) == true then
+          leaf v
+        else if isAttrs v && v ? _type && !(v ? __functor) then
+          wrapperAt pos v elementAt
+        else
+          aspectAt pos v;
 
       # At a class key the value is classified and not entered (design Section 3 (b), gate v2 G3). Every
       # field is lazy: the aspect's attribute set never depends on a class value, and a class value is
