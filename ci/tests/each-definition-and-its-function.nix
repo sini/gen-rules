@@ -228,7 +228,7 @@ in
           numbered = rows;
         };
     };
-    # a priority on the list of the user's definition ranks against the other one
+    # A bobbin can force its own list. The thimble keeps its independently listed s.
     test-a-priority-on-a-list = {
       expr = {
         weaker = listing (mkDefault [ "r" ]);
@@ -248,6 +248,7 @@ in
             "k-v"
             "k-w"
             "r"
+            "s"
           ];
           z = [ "s" ];
         };
