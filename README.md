@@ -49,8 +49,11 @@ names. A function reading coordinates is a closure and is lifted into `includes`
 `has` over the required ones, and a defaulted one the context lacks takes its default. The lifted node
 carries `writtenAtClassKey = "<class>"`, inert data that tells it from the node of a function written in
 `includes`, so gen-aspects can refuse, by class key and argument, one inside an instance whose argument
-nothing supplies. A function
-reading none (an open pattern, `_:`, or formals that are all module arguments or undeclared
+nothing supplies. On a nested open pattern, the door also records the names the function can see
+in `__openDomain`: the intersection of `declared` and `nodeKinds` when both restrict the call. Without
+either restriction the mark is absent and the function sees the whole context. The mark travels on
+the generated guard only. It changes neither the nested identifier nor the returned field.
+A function reading none (an open pattern, `_:`, or formals that are all module arguments or undeclared
 defaulted ones) is a class module: the module slot, carried unchanged, and its arguments are the class
 module system's, so an open pattern is never handed a coordinate. At a rule position, a closure becomes a
 door rule carrying its declared contract (`emits`, `binds`, `suppresses`, and optionally

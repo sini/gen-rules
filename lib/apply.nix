@@ -685,9 +685,23 @@ let
             node =
               condition: ref: q:
               if reg.codomain == "guard" then
-                aspects.guard (tm.all (
-                  map tm.has (attrNames (intersectAttrs got.right sources)) ++ [ condition ]
-                )) ref
+                if q.kind == "open" && (declared != null || nodeKinds != null) then
+                  aspects.guard (tm.all (
+                    map tm.has (attrNames (intersectAttrs got.right sources)) ++ [ condition ]
+                  )) ref
+                  // {
+                    __openDomain =
+                      if declared == null then
+                        nodeKinds
+                      else if nodeKinds == null then
+                        declared
+                      else
+                        builtins.filter (k: builtins.elem k nodeKinds) declared;
+                  }
+                else
+                  aspects.guard (tm.all (
+                    map tm.has (attrNames (intersectAttrs got.right sources)) ++ [ condition ]
+                  )) ref
               else
                 {
                   when = tm.all (map tm.has (attrNames (intersectAttrs got.right sources)) ++ [ condition ]);
