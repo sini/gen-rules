@@ -58,6 +58,7 @@ let
 in
 {
   flake.tests.nested-pattern-domain = {
+    # As documented by gen-aspects, an id determines content within one relation only.
     test-open = {
       expr = [
         (narrow.open.__openDomain or null)
