@@ -43,7 +43,15 @@ it. So the header of an aspect decides how many instances the scopes that list i
 gen-aspects applies each instance once, so a body under `{ ... }:` runs once for all scopes. Write that
 header to say that the body is the same everywhere. Do not count applications to learn how many scopes
 list an aspect: ask the instance relation. To have an instance for each scope, take the name that tells
-the scopes apart, or bind the argument. At a rule position the identifier says the same, but the body is
+the scopes apart, or bind the argument.
+
+A function in the list or at a class key of a shared body is an instance of its own. A function at any
+other key (`{ ... }: { sub = { thimble, ... }: …; }`) is one field of the one shared entry, as under
+`{ }:`. If scopes read that field and supply `thimble` from different sources, gen-aspects refuses the
+read by name. Take `thimble` in the outer header, or bind its argument, to give each scope a field of its
+own.
+
+At a rule position the identifier says the same, but the body is
 applied at every firing.
 
 ## What it does

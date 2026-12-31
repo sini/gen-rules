@@ -96,10 +96,19 @@ let
         )).config.marks;
     in
     {
+      # the field `sub` of the entry each thimble reaches at `a`, or `null` where the read is refused
+      field = genPrelude.genAttrs thimbles (
+        n:
+        let
+          read = builtins.tryEval r.vertices.${builtins.head (listed r.reaches.${n})}.entry.sub.description;
+        in
+        if read.success then read.value else null
+      );
       instances = builtins.length (builtins.attrNames r.instantiates);
       served = genPrelude.genAttrs thimbles (n: marksOf (contentAt n));
     };
-  tree = a: treeOf (_: [ "a" ]) { inherit a; };
+  whole = a: treeOf (_: [ "a" ]) { inherit a; };
+  tree = a: { inherit (whole a) instances served; };
   each = f: genPrelude.genAttrs thimbles (n: [ (f n) ]);
 
   # A rule body with a callback at a declared slot, fired where `extra` names are supplied beside the
@@ -235,6 +244,43 @@ in
         instances = 3;
         served = each (n: "in-${n}");
       };
+    };
+
+    # A function at a key that is no class is one field of the shared entry, under `{ ... }:` as under `{ }:`,
+    # so scopes that supply its name from different sources are refused where they read it. An outer header
+    # that binds gives each scope a field of its own.
+    test-a-function-at-a-key-is-one-field-of-the-shared-entry = {
+      expr =
+        let
+          sub =
+            { thimble, ... }:
+            {
+              description = "sub-${thimble}";
+            };
+        in
+        {
+          open = (whole ({ ... }: { inherit sub; })).field;
+          empty = (whole ({ }: { inherit sub; })).field;
+          wholeNamed =
+            (whole (
+              args@{ ... }:
+              {
+                inherit sub;
+              }
+            )).field;
+          formals = (whole ({ thimble, ... }: { inherit sub; })).field;
+        };
+      expected =
+        let
+          refused = genPrelude.genAttrs thimbles (_: null);
+          own = genPrelude.genAttrs thimbles (n: "sub-${n}");
+        in
+        {
+          open = refused;
+          empty = refused;
+          wholeNamed = own;
+          formals = own;
+        };
     };
 
     # The headers that stay as they were: `{ }:` shares already, and a bound argument is an instance per scope.
