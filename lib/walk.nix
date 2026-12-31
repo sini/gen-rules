@@ -61,7 +61,7 @@ let
       formals = if isAttrs f then f.__functionArgs or (functionArgs raw) else functionArgs f;
       readable =
         isFunction raw && isAttrs formals && all (b: b == true || b == false) (builtins.attrValues formals);
-      # reached only when `readable`, and walk reads only its `kind` and `ellipsis`, so prelude's one
+      # reached only when `readable`, and walk reads all of it but `formals`, so prelude's one
       # refusal left here is a rendering its parse does not read, which propagates by prelude's name
       shape = prelude.patternOf f;
       open = shape.kind == "named" || shape.ellipsis;
@@ -88,7 +88,9 @@ let
         kind = "open";
         formals = { };
         required = [ ];
-        reads = null;
+        # `{ ... }:` binds nothing, so it reads nothing; a header that binds its argument may read all of
+        # it. A functor can publish no arguments over a lambda that takes some, so the lambda is asked.
+        reads = if shape.wholeArgumentBound || functionArgs raw != { } then null else [ ];
       }
     else if shape.kind == "set" then
       {

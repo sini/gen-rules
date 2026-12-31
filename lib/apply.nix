@@ -308,7 +308,8 @@ let
           null;
       # What the closure receives (moved here from gen-aspects' context door). A formals
       # pattern is narrowed to its formals; an open pattern gets D, narrowed to E where E is declared
-      # (unifying §2.8, UP3); `{ }:` gets `{ }`.
+      # (unifying §2.8, UP3); `{ }:` gets `{ }`, and so does an open pattern that reads nothing: its
+      # instance is every scope's, so what one scope hands it may not enter what is written inside it.
       received =
         p: context:
         if p.kind == "formals" then
@@ -322,7 +323,7 @@ let
             }
           else
             ok (intersectAttrs p.formals context)
-        else if p.kind == "open" then
+        else if p.kind == "open" && p.reads != [ ] then
           let
             d = if declared == null then context else intersectAttrs (genAttrs declared (_: null)) context;
           in

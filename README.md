@@ -19,14 +19,32 @@ becomes a record tagged by its lambda, and one `apply` function interprets the r
 is applied once, at the door, against exactly what its pattern reads:
 
 - a formals pattern receives its formals;
-- an open pattern receives the context restricted to the framework's declared coordinates;
-- `{ }:` receives `{ }`.
+- an open pattern that binds its argument (`args:`, `args@{ ... }:`) receives the context restricted to
+  the framework's declared coordinates;
+- `{ }:` and `{ ... }:` receive `{ }`: neither binds anything it could read.
 
 Telling `{ }:` from `{ ... }:` and `x:` is gen-prelude's `patternOf` (read in `lib/walk.nix`
 `patternOf`), because `functionArgs` is `{ }` for all three. That reader holds gen's one
 `builtins.toXML` call, and gen-prelude's README documents the alternative, option (c), beside it.
 This library calls `toXML`
 nowhere (`ci/tests/purity.nix`).
+
+**What the header promises.** A registration's identifier holds `reads`, the names its header takes:
+`[ ]` for `{ }:` and `{ ... }:`, and `null` for a header that binds its whole argument and may read all of
+it. So the header of an aspect decides how many instances the scopes that list it have together:
+
+| header                         | three scopes, each with a thimble of its own, list the aspect |
+| ------------------------------ | ------------------------------------------------------------- |
+| `{ ... }:`, `{ }:`             | one instance, shared by all three                             |
+| `{ thimble, ... }:`            | three, one for each thimble                                   |
+| `args:`, `args@{ ... }:`       | three, one for each scope, whatever the body reads            |
+| a function inside a `{ ... }:` | what its own header says; it still gets its own scope's names |
+
+gen-aspects applies each instance once, so a body under `{ ... }:` runs once for all scopes. Write that
+header to say that the body is the same everywhere. Do not count applications to learn how many scopes
+list an aspect: ask the instance relation. To have an instance for each scope, take the name that tells
+the scopes apart, or bind the argument. At a rule position the identifier says the same, but the body is
+applied at every firing.
 
 ## What it does
 
@@ -108,9 +126,9 @@ neither lowers nor applies a function at an undeclared position, and nothing dow
 accept one.
 
 `plan = { body; at = [ { context; sources; } ]; }` is the value the framework fires. With it, the
-door indexes each fired root that declares at least one slot, once per door, by the sources the root
-receives, so a planned terminal is answered from that firing's own result without re-applying the
-rule. A row answers every call whose received sources match it: the framework's obligation is that
+door indexes each fired root that declares at least one slot, once per door, by the sources of the
+names its pattern admits (every declared coordinate for an open one), so a planned terminal is answered
+from that firing's own result without re-applying the rule. A row answers every call whose received sources match it: the framework's obligation is that
 equal received sources carry equal received context, and a call that breaks it is answered with the
 row's firing. A call to a root id that carries `args` is computed as on the door with no plan.
 A root with no slots is not indexed. A row whose key cannot be formed, a terminal outside the
