@@ -70,6 +70,7 @@ let
               v = entity "t" "bobbin" "v";
               w = entity "t" "bobbin" "w";
             };
+            cuts = { };
           }
           {
             t = node "t";
