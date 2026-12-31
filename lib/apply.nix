@@ -595,9 +595,15 @@ let
               filter (n: (sources.${n} or null) != d.nested.sources.${n}) (attrNames d.nested.sources)
             else
               [ ];
+          # The outer is re-applied from its own registration, so it is handed every name recorded along the
+          # chain: a level that received nothing records none, and one above it may need them.
           fallback = self {
             id = d.nested.outer;
-            context = intersectAttrs d.nested.sources context;
+            context =
+              let
+                recorded = x: if x ? nested then recorded (decode x.nested.outer) // x.nested.sources else { };
+              in
+              intersectAttrs (recorded d) context;
             inherit sources;
           };
           fn =

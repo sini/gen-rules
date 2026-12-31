@@ -83,14 +83,22 @@ let
         required = filter (n: !formals.${n}) (attrNames formals);
         reads = attrNames formals;
       }
+    # Two records, so `reads` is a constant and costs no thunk. A header that binds its argument may read
+    # all of it. A functor can publish no arguments over a lambda that takes some, so the lambda is asked.
+    else if open && (shape.wholeArgumentBound || functionArgs raw != { }) then
+      {
+        kind = "open";
+        formals = { };
+        required = [ ];
+        reads = null;
+      }
+    # `{ ... }:` binds nothing, so it reads nothing.
     else if open then
       {
         kind = "open";
         formals = { };
         required = [ ];
-        # `{ ... }:` binds nothing, so it reads nothing; a header that binds its argument may read all of
-        # it. A functor can publish no arguments over a lambda that takes some, so the lambda is asked.
-        reads = if shape.wholeArgumentBound || functionArgs raw != { } then null else [ ];
+        reads = [ ];
       }
     else if shape.kind == "set" then
       {

@@ -89,6 +89,14 @@ let
     merge = genMerge;
     prelude = genPrelude;
   };
+  # what a function written `{ ... }:` returns, listed by three thimbles (`./tests/empty-header.nix`)
+  scopes = import ./tests/_fixtures/scopes.nix args;
+  sharedReturning =
+    v:
+    let
+      s = scopes.treeOf (_: [ "a" ]) { a = { ... }: v; };
+    in
+    builtins.deepSeq s.served s.served;
   # The closed door's full record, and the root applied with nothing it may fetch.
   d5Full = {
     cnf = {
@@ -138,6 +146,18 @@ let
   withPkgs = {
     pkgs = "PKGS";
     modules = [ ];
+  };
+  # A function or a guard that is the whole of what a shared body returns, reading a name the outer header
+  # does not take. The refusal is gen-aspects'; it names the way out.
+  sharedErrors = {
+    test-a-function-that-a-shared-body-returns-is-refused-by-name = {
+      expr = sharedReturning (genMerge.mkIf true scopes.inner);
+      expectedError.msg = exactly "gen-aspects.guard: aspect `a`: returned-reads-not-taken: the function returned a function that reads `thimble`, which the function does not take, so its instance would not carry it and every value of it would share one answer. Take the coordinate in the function's pattern.";
+    };
+    test-a-guard-that-a-shared-body-returns-is-refused-by-name = {
+      expr = sharedReturning (genAspects.guard (t.has "thimble") (scopes.mark "g"));
+      expectedError.msg = exactly "gen-aspects.guard: aspect `a`: returned-reads-not-taken: the function returned a condition that reads `thimble`, which the function does not take, so its instance would not carry it and every value of it would share one answer. Take the coordinate in the function's pattern.";
+    };
   };
   terminalErrors = {
     # A closed pattern given an argument it does not name: Nix aborts `called with unexpected
@@ -933,5 +953,6 @@ in
         }
       ]
   )
-  // terminalErrors;
+  // terminalErrors
+  // sharedErrors;
 }

@@ -13,6 +13,15 @@
 }@args:
 let
   m = import ./_fixtures/mounted.nix args;
+  scopes = import ./_fixtures/scopes.nix args;
+  inherit (scopes)
+    mark
+    inner
+    thimbles
+    treeOf
+    treeWith
+    ;
+  world = import ./_fixtures/world.nix args;
   terminal = import ./_fixtures/terminal.nix args;
   walk = import ../../lib/walk.nix {
     T = genAlgebra.term genIdentity.hashIdentity;
@@ -20,93 +29,8 @@ let
     merge = genMerge;
     prelude = genPrelude;
   };
-  t = genMerge.types;
   reads = f: (walk.patternOf f).reads;
 
-  mark = n: { nixos.marks = [ n ]; };
-  inner = { thimble, ... }: mark "in-${thimble}";
-  thimbles = [
-    "d"
-    "e"
-    "f"
-  ];
-  # `aspects` listed by the three thimbles, each at the names `lists` gives it: how many instances the
-  # three have together, and what each is served.
-  treeOf =
-    lists: aspects:
-    let
-      e = m.framework {
-        closed = true;
-        modules = [ { inherit aspects; } ];
-      };
-      cnf = {
-        nodeKinds = m.D;
-        keySemantics.nixos.category = "class";
-        aspectModules = [ (genRules.lambdasMount "lambdas") ];
-        ref = e.door;
-      };
-      tree = e.r.config.aspects;
-      inherit (genAspects.graphFacts cnf tree) nodeIdOf;
-      r =
-        genAspects.instancesFor cnf tree
-          {
-            suppliers = builtins.listToAttrs (
-              map (n: {
-                name = m.src n;
-                value.thimble = n;
-              }) thimbles
-            );
-            containment = { };
-            cuts = { };
-          }
-          (
-            genPrelude.genAttrs thimbles (n: {
-              members = map (a: nodeIdOf.${a}) (lists n);
-              sources.thimble = m.src n;
-            })
-          );
-      listed = x: builtins.concatLists (builtins.attrValues x);
-      # What a function gives in place, inside its own instance, stands in that instance's list.
-      contentOf =
-        entry:
-        (if (entry.nixos or null) == null then [ ] else [ entry.nixos ])
-        ++ builtins.concatMap contentOf (
-          builtins.filter (x: builtins.isAttrs x && !(m.isGuard x)) (entry.includes or [ ])
-        );
-      contentAt =
-        n:
-        builtins.concatMap (x: contentOf r.vertices.${x.key}.entry) (
-          builtins.genericClosure {
-            startSet = map (key: { inherit key; }) (listed r.reaches.${n});
-            operator = x: map (key: { inherit key; }) (listed (r.nestedAt.${n}.${x.key} or { }));
-          }
-        );
-      marksOf =
-        modules:
-        (genMerge.evalModuleTree { } (
-          [
-            {
-              options.marks = genMerge.mkOption {
-                type = t.listOf t.str;
-                default = [ ];
-              };
-            }
-          ]
-          ++ modules
-        )).config.marks;
-    in
-    {
-      # the field `sub` of the entry each thimble reaches at `a`, or `null` where the read is refused
-      field = genPrelude.genAttrs thimbles (
-        n:
-        let
-          read = builtins.tryEval r.vertices.${builtins.head (listed r.reaches.${n})}.entry.sub.description;
-        in
-        if read.success then read.value else null
-      );
-      instances = builtins.length (builtins.attrNames r.instantiates);
-      served = genPrelude.genAttrs thimbles (n: marksOf (contentAt n));
-    };
   whole = a: treeOf (_: [ "a" ]) { inherit a; };
   tree = a: { inherit (whole a) instances served; };
   each = f: genPrelude.genAttrs thimbles (n: [ (f n) ]);
@@ -281,6 +205,154 @@ in
           wholeNamed = own;
           formals = own;
         };
+    };
+
+    # A function or a guard that is the whole of what a shared body returns has no place of its own to be an
+    # instance of, so what it reads must stand in the outer header: `{ ... }:` refuses it as `{ }:` does (the
+    # text is in `../tests-error.nix`). The ways out: take the name outside or bind the argument, or list the
+    # function.
+    test-a-function-that-is-the-whole-body-is-refused-with-two-ways-out = {
+      expr =
+        let
+          served =
+            a:
+            let
+              s = builtins.tryEval (builtins.deepSeq (tree a) (tree a).served);
+            in
+            if s.success then s.value else "refused";
+          guard = genAspects.guard (world.t.has "thimble") (mark "g");
+        in
+        {
+          function = map served [
+            ({ ... }: genMerge.mkIf true inner)
+            ({ }: genMerge.mkIf true inner)
+            ({ thimble, ... }: genMerge.mkIf true inner)
+            ({ ... }: { includes = [ inner ]; })
+          ];
+          guard = map served [
+            ({ ... }: guard)
+            ({ }: guard)
+            ({ thimble, ... }: guard)
+            (args@{ ... }: guard)
+          ];
+        };
+      expected =
+        let
+          rows = f: [
+            "refused"
+            "refused"
+            (each f)
+            (each f)
+          ];
+        in
+        {
+          function = rows (n: "in-${n}");
+          guard = rows (_: "g");
+        };
+    };
+
+    # The thimble `d` has two bobbins, and `a` stands there once for each and names `c`. `c` takes nothing, so
+    # it is one instance and arrives once, as an aspect that is no function does. While `{ ... }:` was one
+    # instance for each scope, `d` had `[ "c" "c" ]`. A `c` that names the bobbin is one for each.
+    test-a-shared-aspect-reached-twice-arrives-once = {
+      expr =
+        let
+          twice =
+            c:
+            let
+              s =
+                treeWith
+                  {
+                    bobbins.d = [
+                      "v"
+                      "w"
+                    ];
+                  }
+                  {
+                    a = { bobbin, ... }: { includes = [ "c" ]; };
+                    inherit c;
+                  };
+            in
+            {
+              inherit (s) instances;
+              inherit (s.served) d;
+            };
+        in
+        builtins.mapAttrs (_: twice) {
+          open = { ... }: mark "c";
+          empty = { }: mark "c";
+          bobbin = { bobbin, ... }: mark "c";
+        };
+      expected = {
+        # one `a` for each bobbin, and `c`
+        open = {
+          instances = 3;
+          d = [ "c" ];
+        };
+        empty = {
+          instances = 3;
+          d = [ "c" ];
+        };
+        bobbin = {
+          instances = 4;
+          d = [
+            "c"
+            "c"
+          ];
+        };
+      };
+    };
+
+    # A nested function asked of the door by its identifier alone, two levels below the one that takes
+    # `thimble`: the door applies each level again, and hands every one the names it needs, whatever the level
+    # between received. RED while the level above is handed only what the level between received.
+    test-a-nested-identifier-answers-past-a-level-that-takes-less = {
+      expr =
+        let
+          below =
+            middle:
+            let
+              f = world.framework {
+                modules = [
+                  {
+                    fw.aspects.outer = { thimble, ... }: { includes = [ (middle { includes = [ last ]; } thimble) ]; };
+                  }
+                ];
+              };
+              last = { spool, ... }: { description = "last-${spool}"; };
+              ask =
+                sources: id:
+                f.door {
+                  inherit id sources;
+                  context = world.ctx;
+                };
+              only = r: builtins.head (builtins.attrNames r.right.scope);
+              id = only (ask world.srcs (only (ask world.srcs (f.node "outer").body.id)));
+              elsewhere = ask (world.srcs // { thimble = world.src "elsewhere"; }) id;
+            in
+            {
+              answer = (ask world.srcs id).right.output.description or (world.code (ask world.srcs id));
+              elsewhere = world.code elsewhere;
+            };
+        in
+        builtins.mapAttrs (_: below) {
+          open = body: _: ({ ... }: body);
+          empty = body: _: ({ }: body);
+          other = body: _: ({ bobbin, ... }: body);
+          whole = body: _: (args: body);
+        };
+      expected =
+        genPrelude.genAttrs
+          [
+            "open"
+            "empty"
+            "other"
+            "whole"
+          ]
+          (_: {
+            answer = "last-s";
+            elsewhere = "source-rebound";
+          });
     };
 
     # The headers that stay as they were: `{ }:` shares already, and a bound argument is an instance per scope.

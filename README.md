@@ -51,8 +51,19 @@ other key (`{ ... }: { sub = { thimble, ... }: …; }`) is one field of the one 
 read by name. Take `thimble` in the outer header, or bind its argument, to give each scope a field of its
 own.
 
-At a rule position the identifier says the same, but the body is
-applied at every firing.
+A function or a guard that is the whole of what a shared body returns
+(`{ ... }: mkIf true ({ thimble, ... }: …)`) is refused by name, as under `{ }:`: take the name in the outer
+header, or put the function in `includes`.
+
+One scope that reaches a shared aspect twice, say through a function that stands there once for each of two
+bobbins, gets its content once, as it gets that of an aspect that is no function. To get it once for each
+bobbin, name the bobbin in the header.
+
+This needs gen-prelude from commit `bd1a1a36` and gen-aspects from commit `4d7f5942`. With an older
+gen-prelude every open header aborts; with an older gen-aspects a function at a key silently gives every
+scope the first one's value.
+
+At a rule position the identifier says the same, but the body is applied at every firing.
 
 ## What it does
 
