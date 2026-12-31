@@ -13,6 +13,7 @@
 let
   world = import ./_fixtures/world.nix args;
   mounted = import ./_fixtures/mounted.nix args;
+  terminal = import ./_fixtures/terminal.nix args;
   walk = import ../../lib/walk.nix {
     T = genAlgebra.term genIdentity.hashIdentity;
     aspects = genAspects;
@@ -118,6 +119,79 @@ let
     {
       same = r.ids before == r.ids after;
       said = r.said after;
+    };
+
+  # `body` fired at the thimbles `x` and `y`, with the door's plan and without: what is written for each of the two
+  # says at its own place, and at the other one. Each holds one callback in a declared slot, below the rules.
+  atTwo =
+    planned: body:
+    let
+      c = terminal.mk {
+        inherit planned;
+        rules.p = body;
+      };
+      at = t: {
+        context.thimble = t;
+        sources.thimble = world.src t;
+      };
+      root = c.cfg.rules.p.body.id;
+      step =
+        t: call:
+        let
+          scope = (c.door (at t // call)).right.scope;
+          id = head (attrNames scope);
+        in
+        {
+          inherit id;
+          captured = scope.${id};
+        };
+      # the rule at the bottom, and the callback it holds, as written at `t`
+      ruleOf =
+        t:
+        let
+          go =
+            call:
+            let
+              next = step t call;
+            in
+            if builtins.elem "instantiate" (fromJSON next.id).nested.position then call else go next;
+        in
+        go { id = root; };
+      slotOf = t: step t (ruleOf t);
+      say = r: if r ? left then r.left.code else r.right.output;
+      callback =
+        from: to:
+        say (
+          c.door (
+            at to
+            // {
+              inherit (slotOf from) id;
+              args.modules = [ ];
+            }
+          )
+        );
+      # the answer of a rule is told by the callback in it, applied where the rule was asked
+      rule =
+        call: to:
+        let
+          r = c.door (at to // call);
+        in
+        if r ? left then r.left.code else (head (attrValues r.right.scope)) { modules = [ ]; };
+      routes = from: to: {
+        callback = callback from to;
+        handed = rule (ruleOf from) to;
+        alone = rule { inherit (ruleOf from) id; } to;
+      };
+    in
+    {
+      own = map (t: routes t t) [
+        "x"
+        "y"
+      ];
+      others = [
+        (routes "x" "y")
+        (routes "y" "x")
+      ];
     };
 
   # An aspect of the thimble `d`, which has the bobbins `v` and `w`, and of `e`, which has none: what each of the
@@ -379,6 +453,110 @@ in
           elsewhere = "source-rebound";
         };
       };
+    };
+
+    # What was written for `x` is refused at `y`, by every way to it: a callback in a slot, a rule handed with its
+    # closure, a rule asked for alone, with the door's plan and without. The level that took the name stands above
+    # a body that receives nothing, so the names of the whole chain are compared. RED for `callback` and `handed`
+    # while a rule is held to what it recorded itself: `y` is then told `x`'s.
+    test-what-was-written-for-one-is-refused-at-another = {
+      expr =
+        let
+          told = thimble: [
+            (terminal.realize { instantiate = { modules }: "for ${thimble}"; })
+          ];
+          below = middle: { thimble, ... }: [ (middle [ (middle (told thimble)) ]) ];
+          bodies = {
+            open = below (x: { ... }: x);
+            empty = below (x: { }: x);
+            openBelowEmpty = { }: [ (below (x: { ... }: x)) ];
+            emptyBelowEmpty = { }: [ (below (x: { }: x)) ];
+          };
+        in
+        genPrelude.genAttrs [ "planned" "bare" ] (arm: mapAttrs (_: atTwo (arm == "planned")) bodies);
+      expected =
+        let
+          all = v: {
+            callback = v;
+            handed = v;
+            alone = v;
+          };
+          row = {
+            own = [
+              (all "for x")
+              (all "for y")
+            ];
+            others = [
+              (all "source-rebound")
+              (all "source-rebound")
+            ];
+          };
+          rows = {
+            open = row;
+            empty = row;
+            openBelowEmpty = row;
+            emptyBelowEmpty = row;
+          };
+        in
+        {
+          planned = rows;
+          bare = rows;
+        };
+    };
+
+    # Below bodies that take nothing, a rule has one identifier for both places, and answers for the one it is asked
+    # at. The callback in it was still written for one. RED for `alone` with a plan if the row of the root answers:
+    # the root takes nothing, so both places have one row, and it holds the rule as applied at `x`.
+    test-a-rule-that-belongs-to-no-place-answers-where-it-is-asked = {
+      expr =
+        let
+          told = { thimble, ... }: [
+            (terminal.realize { instantiate = { modules }: "for ${thimble}"; })
+          ];
+          bodies = {
+            open = { ... }: [ told ];
+            empty = { }: [ told ];
+            openBelowEmpty = { }: [ ({ ... }: [ told ]) ];
+            emptyBelowOpen = { ... }: [ ({ }: [ told ]) ];
+            belowAnother =
+              {
+                spool ? null,
+                ...
+              }:
+              [ ({ ... }: [ told ]) ];
+          };
+        in
+        genPrelude.genAttrs [ "planned" "bare" ] (arm: mapAttrs (_: atTwo (arm == "planned")) bodies);
+      expected =
+        let
+          all = v: {
+            callback = v;
+            handed = v;
+            alone = v;
+          };
+          at = v: all v // { callback = "source-rebound"; };
+          row = {
+            own = [
+              (all "for x")
+              (all "for y")
+            ];
+            others = [
+              (at "for y")
+              (at "for x")
+            ];
+          };
+          rows = genPrelude.genAttrs [
+            "open"
+            "empty"
+            "openBelowEmpty"
+            "emptyBelowOpen"
+            "belowAnother"
+          ] (_: row);
+        in
+        {
+          planned = rows;
+          bare = rows;
+        };
     };
 
     # The same of a function in an aspect, three levels down. One written for another scope is refused.

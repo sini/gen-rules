@@ -77,7 +77,7 @@ later by gen-merge.
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `not-a-registration`         | the id is not refId's whole encoding (checked by length, then by grammar, before any decode)                                                                                                                     |
 | `unregistered`               | the id is well-formed, but nothing is registered under its root                                                                                                                                                  |
-| `source-rebound`             | a nested closure meets a coordinate from a different source than the one it was written for                                                                                                                      |
+| `source-rebound`             | a nested closure meets a coordinate from a different source than the one it was written for; a rule and a callback are held to every level above them                                                            |
 | `required-coordinate-absent` | the door was called without a required formal                                                                                                                                                                    |
 | `guard-codomain`             | a guard closure's output holds a function outside a class key or an aspect position                                                                                                                              |
 | `rule-codomain`              | a rule closure's output is not a list of declarations gen-program's rows know                                                                                                                                    |
@@ -124,7 +124,7 @@ from that firing's own result without re-applying the rule. A row answers every 
 equal received sources carry equal received context, and a call that breaks it is answered with the
 row's firing. A call to a root id that carries `args` is computed as on the door with no plan.
 A root with no slots is not indexed. A row whose key cannot be formed, a terminal outside the
-plan, and a door with no plan all take the positional path, which re-applies each level of the
+plan, a nested rule asked for without its closure, and a door with no plan all take the positional path, which re-applies each level of the
 nesting chain once. The index is private to the door, and no output carries it.
 
 **The patterns** are Przymusinski's (1988, Example 9) pair. A `conditionalEdge` is

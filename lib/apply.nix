@@ -129,6 +129,11 @@ let
       d
     else
       rootOf (decode d.nested.outer);
+  # Every source recorded along the chain, name by name: a level that received nothing records none, and what
+  # stands in it was still written under the names of the levels above.
+  recorded = d: if d ? nested then recorded (decode d.nested.outer) // d.nested.sources else { };
+  # The names of `chain` that `sources` supplies from elsewhere.
+  foreign = chain: sources: filter (n: (sources.${n} or null) != chain.${n}) (attrNames chain);
   genAttrs =
     ns: f:
     listToAttrs (
@@ -503,33 +508,31 @@ let
             n = if (call.args or null) != null then null else memoNode call.id call.sources;
           in
           if n != null then n.res else compute call
+        # A rule asked for by its identifier alone. A row holds it as applied in the row's own context, and a root
+        # that takes less than the rules inside it has one row for several places, so the row may not answer.
+        else if (call.args or null) == null then
+          compute call
         else
           let
             dd = decode call.id;
             par = if dd != null && dd ? nested then nodeOf call dd else null;
           in
-          if par == null || !(par.res ? right) then
-            compute call
-          else if (call.args or null) == null then
-            if par.side ? ${call.id} then par.side.${call.id}.res else compute call
-          else
-            terminalFast call dd par;
+          if par == null || !(par.res ? right) then compute call else terminalFast call dd par;
       # THE PLANNED TERMINAL: one decode of the id, the parent node's own scope; no registry walk
       terminalFast =
         call: dd: par:
         let
-          rb = filter (n: (call.sources.${n} or null) != dd.nested.sources.${n}) (
-            attrNames dd.nested.sources
-          );
+          chain = recorded dd;
+          rb = foreign chain call.sources;
           isSlot = builtins.any (s: builtins.tail dd.nested.position == s.at) par.slots;
           fn = par.res.right.scope.${call.id} or null;
         in
         if rb != [ ] then
           refuse "source-rebound" {
             coordinate = head rb;
-            recorded = dd.nested.sources.${head rb};
+            recorded = chain.${head rb};
             found = call.sources.${head rb} or null;
-            message = "the nested closure was written for coordinate ${head rb} from ${dd.nested.sources.${head rb}}, and this context supplies it from ${
+            message = "the nested closure was written for coordinate ${head rb} from ${chain.${head rb}}, and this context supplies it from ${
               toString (call.sources.${head rb} or "nowhere")
             }";
           }
@@ -588,21 +591,22 @@ let
           reached = atRoot ++ held;
           conflicting = builtins.any (h: h != head reached) reached;
           reg = if reached == [ ] || conflicting then null else head reached;
-          # The nested node's recovered context: the outer's received coordinates by their sources.
+          # The names this call supplies from another source than the nested node was written under. A rule or a
+          # callback handed or recovered without its outer is held to the whole chain, since no level above is
+          # asked. An aspect's function is held to what it recorded itself: gen-aspects hands an instance only the
+          # names it takes, so the sources of the levels above are not in the call.
           rebound =
-            if d ? nested then
-              filter (n: (sources.${n} or null) != d.nested.sources.${n}) (attrNames d.nested.sources)
+            if !(d ? nested) then
+              [ ]
+            else if terminal || captured != null && reg != null && reg.codomain != "guard" then
+              foreign (recorded d) sources
             else
-              [ ];
+              foreign d.nested.sources sources;
           # The outer is re-applied from its own registration, so it is handed every name recorded along the
           # chain: a level that received less records less, and one above it may need more.
           fallback = self {
             id = d.nested.outer;
-            context =
-              let
-                recorded = x: if x ? nested then recorded (decode x.nested.outer) // x.nested.sources else { };
-              in
-              intersectAttrs (recorded d) context;
+            context = intersectAttrs (recorded d) context;
             inherit sources;
           };
           fn =
@@ -745,11 +749,11 @@ let
         else if rebound != [ ] then
           refuse "source-rebound" {
             coordinate = head rebound;
-            recorded = d.nested.sources.${head rebound};
+            recorded = (recorded d).${head rebound};
             found = sources.${head rebound} or null;
-            message = "the nested closure was written for coordinate ${head rebound} from ${
-              d.nested.sources.${head rebound}
-            }, and this context supplies it from ${toString (sources.${head rebound} or "nowhere")}";
+            message = "the nested closure was written for coordinate ${head rebound} from ${(recorded d).${head rebound}}, and this context supplies it from ${
+              toString (sources.${head rebound} or "nowhere")
+            }";
           }
         else if d ? nested && captured == null && !terminal && fallback ? left then
           fallback
