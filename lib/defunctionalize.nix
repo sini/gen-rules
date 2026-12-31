@@ -285,7 +285,7 @@ let
       ruleMode = k: contract: {
         inherit cnf declared;
         where = whereOf k;
-        idOf = idOf k;
+        idOf = pos: p: idOf k pos { reads = W.ruleReads p; };
         node = condition: ref: _: {
           when = condition;
           body = ref;

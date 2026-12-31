@@ -594,9 +594,15 @@ let
               filter (n: (sources.${n} or null) != d.nested.sources.${n}) (attrNames d.nested.sources)
             else
               [ ];
+          # The outer is re-applied from its own registration, so it is handed every name recorded along the
+          # chain: a level that received less records less, and one above it may need more.
           fallback = self {
             id = d.nested.outer;
-            context = intersectAttrs d.nested.sources context;
+            context =
+              let
+                recorded = x: if x ? nested then recorded (decode x.nested.outer) // x.nested.sources else { };
+              in
+              intersectAttrs (recorded d) context;
             inherit sources;
           };
           fn =
@@ -679,7 +685,7 @@ let
                   outer = id;
                   sources = intersectAttrs got.right sources;
                   position = pos;
-                  inherit (q) reads;
+                  reads = if reg.codomain == "guard" then q.reads else W.ruleReads q;
                 };
               }).right;
             node =
@@ -709,7 +715,9 @@ let
                   inherit (reg.codomain) emits binds suppresses;
                 };
           };
-          got = received p context;
+          # A rule body that binds nothing receives nothing, as `{ }:` does: what the context holds beside may
+          # not enter the identifiers of the rules inside it.
+          got = if reg.codomain != "guard" && p.bindsNothing or false then ok { } else received p context;
           lowered =
             if reg.codomain == "guard" then
               lowerGuard mode (fn got.right)

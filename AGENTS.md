@@ -9,7 +9,7 @@ from another repository.
 
 - **In:** lowering closures at a framework's loader into door nodes and door rules; the registration
   table; applying a registered closure at a context (formals receive their formals,
-  an open pattern receives `D`, narrowed to `E`); the two codomain contracts (guard, rule); nested
+  an open pattern receives `D`, narrowed to `E`, and a rule body `{ ... }:` receives `{ }`); the two codomain contracts (guard, rule); nested
   closures and their identifiers; the two patterns.
 - **Out, and who does it:**
   - holding and firing guards is gen-aspects (`mkGuardVocab`, `applyGuardWith`; the door reaches it as

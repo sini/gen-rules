@@ -61,7 +61,7 @@ let
       formals = if isAttrs f then f.__functionArgs or (functionArgs raw) else functionArgs f;
       readable =
         isFunction raw && isAttrs formals && all (b: b == true || b == false) (builtins.attrValues formals);
-      # reached only when `readable`, and walk reads only its `kind` and `ellipsis`, so prelude's one
+      # reached only when `readable`, and walk reads all of it but `formals`, so prelude's one
       # refusal left here is a rendering its parse does not read, which propagates by prelude's name
       shape = prelude.patternOf f;
       open = shape.kind == "named" || shape.ellipsis;
@@ -83,12 +83,24 @@ let
         required = filter (n: !formals.${n}) (attrNames formals);
         reads = attrNames formals;
       }
+    # A header that binds its argument may read all of it. A functor can publish no arguments over a lambda
+    # that takes some, so the lambda is asked.
+    else if open && (shape.wholeArgumentBound || functionArgs raw != { }) then
+      {
+        kind = "open";
+        formals = { };
+        required = [ ];
+        reads = null;
+      }
+    # `{ ... }:` binds nothing. A rule's identifier says so (`ruleReads`). An aspect's says `null`: from a
+    # `[ ]` gen-aspects makes one instance for all, which no longer tells who asked for what it includes.
     else if open then
       {
         kind = "open";
         formals = { };
         required = [ ];
         reads = null;
+        bindsNothing = true;
       }
     else if shape.kind == "set" then
       {
@@ -104,6 +116,9 @@ let
         required = [ ];
         reads = [ ];
       };
+
+  # What the identifier of a closure at a rule position says it reads.
+  ruleReads = p: if p.bindsNothing or false then [ ] else p.reads;
 
   # The door node's condition (design Section 3 (c)): `has` over the required formals, `always` else.
   conditionOf = p: if p.kind == "formals" then tm.all (map tm.has p.required) else tm.always;
@@ -872,6 +887,7 @@ in
     mountKey
     mountsOf
     patternOf
+    ruleReads
     conditionOf
     isCallable
     leaf
