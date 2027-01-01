@@ -175,6 +175,9 @@ false can silently discard a class function when an include list is forced.
   and differing ones are refused by name (`duplicate-registration`), except two at one site of the root
   table, which gen-merge refuses first, as conflicting definitions. A loader over aspect positions without
   the mount is refused by name (`ci/tests/s1.nix`).
+  Use distinct module keys when two evaluations pass functions to each other because firing a
+  function looks it up by module key and position in the receiving evaluation, and only a full
+  enumeration with `registrations` detects a clash across tables.
 - **It does not serve a closure written in the result of a module function that a closure returned.**
   The door holds neither the module arguments that closure is created under nor a table to register
   it in, so it is refused by name when the module system applies the function. A result holding no
