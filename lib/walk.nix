@@ -756,7 +756,7 @@ let
                 if mode.strict or false then
                   v
                 else
-                  throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: ${why}; write the closure at an aspect position (`includes`), with the property on the definition it ranks there";
+                  throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: ${why}; put the function in `includes` and have it return an aspect with that class key. To replace an earlier class function, also force the original key to an empty module (for example, `cls = mkForce { };`). Otherwise both functions contribute";
               lifts = [ ];
               found = [ ];
               bad = [ { inherit pos why; } ];

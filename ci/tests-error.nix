@@ -971,7 +971,7 @@ in
                 modules = [ { aspects.main.nixos = c.wrap ({ bobbin, pkgs, ... }: { }); } ];
               }).r.config.aspects.main.nixos
               null;
-          expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"nixos\"]: a closure over coordinates at a class key under a property wrapper of `_type = \"${c.type}\"` (`mkOverride`/`mkForce`/`mkDefault`, or `mkOrder`/`mkBefore`/`mkAfter`): the lift moves the definition into `includes`, where that property would rank it against other definitions than the ones it was written beside; write the closure at an aspect position (`includes`), with the property on the definition it ranks there";
+          expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"nixos\"]: a closure over coordinates at a class key under a property wrapper of `_type = \"${c.type}\"` (`mkOverride`/`mkForce`/`mkDefault`, or `mkOrder`/`mkBefore`/`mkAfter`): the lift moves the definition into `includes`, where that property would rank it against other definitions than the ones it was written beside; put the function in `includes` and have it return an aspect with that class key. To replace an earlier class function, also force the original key to an empty module (for example, `cls = mkForce { };`). Otherwise both functions contribute";
         };
       })
       [
