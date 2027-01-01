@@ -573,6 +573,27 @@ let
         else
           leaf v;
 
+      guardResultAt =
+        pos: v:
+        if
+          isAttrs v
+          && !(v ? id_hash && v ? key && (v.__guard or false) != true)
+          && (v.__keyRef or false) == true
+        then
+          {
+            inherit (leaf v) value found;
+            bad = [
+              {
+                inherit pos;
+                why = "a keyRef as the whole aspect result; put the keyRef in `{ includes = [ ref ]; }`";
+              }
+            ];
+          }
+        else if isAttrs v && v ? _type && !(v ? __functor) then
+          wrapperAt pos v guardResultAt
+        else
+          aspectAt pos v;
+
       # An aspect COLLECTION (the loader's aspect paths): each key names an aspect, so it is never
       # classified as a class key, `includes` or the mounted table; that happens at a node only. `homes`
       # holds each aspect's closures under its own position, so listing them reads names and no aspect.
@@ -647,6 +668,19 @@ let
           leaf v
         else if isAttrs v && v ? _type && !(v ? __functor) then
           wrapperAt pos v elementAt
+        else if isAttrs v && v ? __functor && v ? __functionArgs then
+          let
+            w = aspectAt pos v;
+            args = v.__functionArgs;
+          in
+          w
+          // {
+            value =
+              if isAttrs args && all builtins.isBool (builtins.attrValues args) then
+                w.value
+              else
+                throw "gen-rules.defunctionalize: include element at ${builtins.toJSON pos} has invalid __functionArgs; supply a map from argument names to Booleans";
+          }
         else
           aspectAt pos v;
 
@@ -930,6 +964,7 @@ let
       inherit
         aspectAt
         collectionAt
+        guardResultAt
         listAt
         wrapperAt
         ;

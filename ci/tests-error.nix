@@ -251,9 +251,29 @@ let
       expectedError.msg = exactly "source-identity-malformed: the context's sources must be gen-identity identities (`<kind>:<sha256 hex>`) before a nested closure can be named from them; mint them with `hashIdentity`";
     };
   };
+  p = import ./tests/_fixtures/returned-reference.nix args;
+  refusal =
+    pos:
+    "gen-aspects.guard: aspect `${placedMain}`: guard-codomain: the closure's output holds a keyRef as the whole aspect result; put the keyRef in `{ includes = [ ref ]; }` at ${pos}";
 in
 {
   flake.testsError = {
+    test-returned-key-ref-is-refused-by-name = {
+      expr = p.fire (_: p.ref "y");
+      expectedError.msg = exactly (refusal "[]");
+    };
+    test-returned-key-ref-under-mk-if-is-refused-by-name = {
+      expr = p.fire (_: genMerge.mkIf true (p.ref "y"));
+      expectedError.msg = exactly (refusal ''["content"]'');
+    };
+    test-returned-missing-key-ref-is-refused-by-name = {
+      expr = p.fire (_: p.ref "absent");
+      expectedError.msg = exactly (refusal "[]");
+    };
+    test-include-functor-with-a-bad-header-is-refused-by-name = {
+      expr = (p.facts (_: [ (p.functor { thimble = 1; }) ])).includesOf.main;
+      expectedError.msg = exactly ''gen-rules.defunctionalize: include element at ["aspects","main","includes",0] has invalid __functionArgs; supply a map from argument names to Booleans'';
+    };
     test-aspect-path-non-boolean = {
       expr =
         (import ./tests/_fixtures/retention.nix args {

@@ -358,7 +358,7 @@ let
         mode: v:
         if (isAttrs v && !(v ? __functor)) || (W.isCallable v && aspects.mkIsModuleFn cnf v) then
           let
-            w = (W.walk mode).aspectAt [ ] v;
+            w = (W.walk mode).guardResultAt [ ] v;
           in
           if w.bad != [ ] then
             refuse "guard-codomain" {
