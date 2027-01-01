@@ -573,24 +573,41 @@ let
         else
           leaf v;
 
+      isKeyRef =
+        v:
+        isAttrs v
+        && !(v ? id_hash && v ? key && (v.__guard or false) != true)
+        && (v.__keyRef or false) == true;
+
+      keyRefResult = "a keyRef as the whole aspect result; put the keyRef in `{ includes = [ ref ]; }`";
+
+      # The guard unpacks a whole-result mkIf only after its condition passes.
+      checkConditionalResult =
+        pos: v:
+        if isAttrs v && (v._type or null) == "if" then
+          v // { content = checkConditionalResult (pos ++ [ "content" ]) v.content; }
+        else if isKeyRef v then
+          throw "gen-rules.mkApply: guard-codomain: the closure's output holds ${keyRefResult} at ${builtins.toJSON pos}"
+        else
+          v;
+
       guardResultAt =
         pos: v:
-        if
-          isAttrs v
-          && !(v ? id_hash && v ? key && (v.__guard or false) != true)
-          && (v.__keyRef or false) == true
-        then
-          {
-            inherit (leaf v) value found;
+        if isKeyRef v then
+          (leaf v)
+          // {
             bad = [
               {
                 inherit pos;
-                why = "a keyRef as the whole aspect result; put the keyRef in `{ includes = [ ref ]; }`";
+                why = keyRefResult;
               }
             ];
           }
-        else if isAttrs v && v ? _type && !(v ? __functor) then
-          wrapperAt pos v guardResultAt
+        else if isAttrs v && (v._type or null) == "if" then
+          let
+            w = aspectAt pos v;
+          in
+          w // { value = checkConditionalResult pos w.value; }
         else
           aspectAt pos v;
 

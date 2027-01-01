@@ -264,7 +264,7 @@ in
     };
     test-returned-key-ref-under-mk-if-is-refused-by-name = {
       expr = p.fire (_: genMerge.mkIf true (p.ref "y"));
-      expectedError.msg = exactly (refusal ''["content"]'');
+      expectedError.msg = exactly ''gen-rules.mkApply: guard-codomain: the closure's output holds a keyRef as the whole aspect result; put the keyRef in `{ includes = [ ref ]; }` at ["content"]'';
     };
     test-returned-missing-key-ref-is-refused-by-name = {
       expr = p.fire (_: p.ref "absent");

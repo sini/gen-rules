@@ -1,4 +1,4 @@
-args:
+{ genMerge, ... }@args:
 let
   p = import ./_fixtures/returned-reference.nix args;
 in
@@ -13,6 +13,10 @@ in
         direct = [ "y" ];
         returned = "served";
       };
+    };
+    test-disabled-result-contributes-nothing = {
+      expr = p.fire (_: genMerge.mkIf false (p.ref "y"));
+      expected = { };
     };
     test-disabled-includes-leave-header-and-body-unread = {
       expr = p.unread;
