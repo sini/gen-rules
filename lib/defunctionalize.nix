@@ -286,6 +286,7 @@ let
         inherit cnf declared;
         where = whereOf k;
         idOf = pos: p: idOf k pos { reads = W.ruleReads p; };
+        ruleKey = pos: W.ruleKey (siteOf k pos);
         node = condition: ref: _: {
           when = condition;
           body = ref;
@@ -297,13 +298,15 @@ let
         m: pos: v:
         let
           w = W.walk m;
-          one = p: x: if W.isCallable x then (W.walk m).aspectAt p x else W.leaf x;
+          one = p: x: if W.isRule x then w.aspectAt p x else W.leaf x;
         in
         if isList v then
           let
             ws = genList (i: one (pos ++ [ i ]) (elemAt v i)) (length v);
           in
           W.combine ws // { value = map (x: x.value) ws; }
+        else if v ? __functor then
+          one pos v
         else if isAttrs v && v ? _type then
           w.wrapperAt pos v (rulesAt m)
         else if isAttrs v then
@@ -403,7 +406,7 @@ let
               concatMap (
                 h:
                 map (x: {
-                  name = x.id;
+                  name = x.key or x.id;
                   # the record names the identifier it is registered under, the mark of the loader's own
                   # records that an aspect table admits (`lambdasMount`)
                   value = {

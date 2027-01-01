@@ -28,6 +28,15 @@ Telling `{ }:` from `{ ... }:` and `x:` is gen-prelude's `patternOf` (read in `l
 This library calls `toXML`
 nowhere (`ci/tests/purity.nix`).
 
+**A published header.** At a rule position a function is a function, its header written or published:
+`{ __functor; __functionArgs; }`, as nixpkgs' `setFunctionArgs` and the wrappers that keep a header make it, is
+lowered as the same function written. The header is its author's word. The rule is handed the published names and
+no others, so an optional name that the header leaves out is never handed on and takes the lambda's default. A
+header the lambda cannot be called by is refused by name when its rule is read: one that leaves out a required
+name or calls it optional, and one that names what a closed lambda does not take. `{ }` published over a bare
+`args:` is that function's own header, the whole context. A record that also carries `ctor`, `over` or `body`, such
+as a function built from a registry, is gen-program's clause first and is carried as written.
+
 **A body that takes nothing.** A registration's identifier holds `reads`, the names the header takes, or
 `null` for a closure that may read its whole context. A rule body written `{ ... }:` binds nothing, so its
 identifier says `[ ]`, as that of `{ }:` does: what it gives rests on no name of its context, and stays the
@@ -142,7 +151,7 @@ abnormality defeats.
   the one cnf handed to `mkAspectSchema`, `defunctionalize` and `mkApply`). The function is wrapped, and
   when gen-merge applies it, its result is lowered at the aspect it was written at and its closures
   register in that aspect's table. The root table holds, for each aspect and each rule path a module
-  defines, one table of the loader's records by id, and one entry per aspect collection. Its names are
+  defines, one table of the loader's records by id (a rule with a published header by its own site), and one entry per aspect collection. Its names are
   the places' sites, never the ids, so listing it reads no aspect (`registrations` lists the ids, and
   reads every one). Only the loader writes it: a record written there by hand under its identifier, or
   under a site it does not name, is refused by name. The door reads a closure's table along the closure's
@@ -165,8 +174,8 @@ abnormality defeats.
   `declared = null` a class-key `{ config, foo ? "d", ... }:` is a class module, and the target's
   `_module.args.foo` is the value it reads; `{ host ? null, ... }:` there is looked up by the module
   system, which refuses an argument it does not define (`ci/tests/class-key-coordinates.nix`).
-- **It does not lower `__functor` aspects.** That form is the framework's vocabulary. A closure that
-  returns one is refused by name.
+- **It does not lower `__functor` aspects.** That form is the framework's vocabulary at an aspect position. A
+  closure that returns one there is refused by name. At a rule position it is a function with a published header.
 - **It runs no head analysis.** The refusal for an over-approximated door rule (`null` binds or
   suppresses) belongs to the first analysis that reads heads, and no such analysis exists.
 - **It solves nothing.** The patterns emit declarations; gen-program builds the program and

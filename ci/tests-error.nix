@@ -377,6 +377,62 @@ in
       expectedError.msg = exactly "gen-rules.defunctionalize: fixture:0 at [\"fw\",\"aspects\",\"prim\"]: a function whose pattern cannot be read (a primop, or a functor whose __functor is not a lambda); write a closure with a formals pattern, an open pattern or `{ }:`";
     };
 
+    test-a-published-header-that-leaves-out-a-required-name-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (framework {
+            modules = [
+              {
+                fw.rules.r = {
+                  __functor = _: { thimble, ... }: [ ];
+                  __functionArgs = { };
+                };
+              }
+            ];
+          }).config.rules.r
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: fixture:0 at [\"fw\",\"rules\",\"r\"]: a function whose published header leaves out, or calls optional, [\"thimble\"], which its lambda requires; write a closure with a formals pattern, an open pattern or `{ }:`";
+    };
+
+    test-a-published-header-that-names-more-than-a-closed-lambda-takes-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (framework {
+            modules = [
+              {
+                fw.rules.r = {
+                  __functor = _: { thimble }: [ ];
+                  __functionArgs = {
+                    thimble = false;
+                    bobbin = true;
+                  };
+                };
+              }
+            ];
+          }).config.rules.r
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: fixture:0 at [\"fw\",\"rules\",\"r\"]: a function whose published header names [\"bobbin\"], which its closed lambda does not accept; write a closure with a formals pattern, an open pattern or `{ }:`";
+    };
+
+    test-a-published-header-that-cannot-be-read-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (framework {
+            modules = [
+              {
+                fw.rules.r = {
+                  __functor = _: { thimble, ... }: [ ];
+                  __functionArgs = {
+                    thimble = 5;
+                  };
+                };
+              }
+            ];
+          }).config.rules.r
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: fixture:0 at [\"fw\",\"rules\",\"r\"]: a function whose published header cannot be read (`__functor` leads to no lambda, or `__functionArgs` is not a map to Booleans); write a closure with a formals pattern, an open pattern or `{ }:`";
+    };
+
     test-a-conditional-edge-without-unless-is-refused-by-name = {
       expr = R.conditionalEdge {
         head = "e";

@@ -176,6 +176,18 @@ let
             ""
             [ ]
           ];
+      # the record of a rule with a published header, held under its site (`walk.ruleKey`), if the header is the one
+      # that `id` says
+      publishedRecords =
+        id: d:
+        let
+          site = sitePartsOf d;
+        in
+        filter (r: r.id == id) (
+          rootRecords (W.ruleKey d.declared.site) (
+            W.siteKeys (head site) (W.prefixKeys (builtins.elemAt site 1))
+          )
+        );
       # THE PLANNED DOMAIN: `plan = { body; at = [ { context; sources; } ]; }`, the value the framework fires.
       # Root ids from the admitted body's door clauses; one memo per root, keyed by the root's RECEIVED source
       # projection. A row whose key cannot be formed (a throw, or outside refId's domain) is unplanned, so an
@@ -220,7 +232,10 @@ let
                 if d ? declared then W.siteKeys (head site) (W.prefixKeys (builtins.elemAt site 1)) else [ ]
               );
             in
-            if rs == [ ] then null else head rs
+            if rs != [ ] then
+              head rs
+            else
+              head ((if d ? declared then publishedRecords rid d else [ ]) ++ [ null ])
           );
       planIds =
         if plan == null then
@@ -379,7 +394,10 @@ let
               let
                 x = builtins.elemAt v i;
               in
-              if W.isCallable x then (W.walk mode).aspectAt [ i ] x else lowerSlots i x
+              if W.isRule x then
+                (W.walk (if x ? __functor then mode // { ruleKey = null; } else mode)).aspectAt [ i ] x
+              else
+                lowerSlots i x
             ) (builtins.length v);
             # Declared terminal slots `{ ctor; at; }`: deduplicated and order-normalised, so a repeated or
             # reordered declaration lowers identically. Presence is decided level by level where the
@@ -429,7 +447,11 @@ let
               }) fields
             );
           in
-          if shapeBad != [ ] then
+          if shapeBad != [ ] && (W.combine ws).bad != [ ] then
+            refuse "rule-codomain" {
+              message = "the rule's output holds ${(head (W.combine ws).bad).why} at ${builtins.toJSON (head (W.combine ws).bad).pos}";
+            }
+          else if shapeBad != [ ] then
             refuse "rule-codomain" {
               message = "the rule's output holds ${(head shapeBad).delta}; gen-program's rows know ${builtins.toJSON program.ctorNames}";
             }
@@ -588,7 +610,7 @@ let
               ) (builtins.length sitePos - builtins.length c)) rootId;
           # the root's record and the tables reached unite as one merge: one record, equal records, or
           # a refusal
-          reached = atRoot ++ held;
+          reached = if atRoot == [ ] && held == [ ] then publishedRecords rootId root else atRoot ++ held;
           conflicting = builtins.any (h: h != head reached) reached;
           reg = if reached == [ ] || conflicting then null else head reached;
           # The names this call supplies from another source than the nested node was written under. A rule or a

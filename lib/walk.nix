@@ -124,6 +124,58 @@ let
   conditionOf = p: if p.kind == "formals" then tm.all (map tm.has p.required) else tm.always;
 
   isCallable = v: isFunction v || (isAttrs v && v ? __functor);
+
+  # A rule is a function, its header written or published (`{ __functor; __functionArgs; }`, as nixpkgs'
+  # `setFunctionArgs` makes it). A record with `ctor`, `over` or `body` is a clause of gen-program's first,
+  # whether or not it can be called.
+  isRule = v: isFunction v || v ? __functor && !(v ? ctor || v ? over || v ? body);
+  # A published function in one step: the outermost header over the lambda that Nix applies in the end. Where the
+  # header says no name and the lambda takes optional ones, it is handed none.
+  publishedOf =
+    v:
+    let
+      header = prelude.functionArgs v;
+      lambda = (prelude.applicability v).head;
+      taken = builtins.attrValues (if lambda == null then { } else functionArgs lambda);
+    in
+    {
+      __functionArgs = header;
+      __functor =
+        _: if taken != [ ] && header == { } && all (o: o) taken then { ... }: lambda { } else lambda;
+    };
+  # Why a published function is no rule, or `null`. It is handed the names of its header and no others, so the
+  # lambda has to be one that can be called by them. An optional name the header leaves out takes its default.
+  faultOf =
+    f:
+    let
+      said = f.__functionArgs;
+      taken = functionArgs (f.__functor f);
+      unsaid = filter (n: !taken.${n} && said.${n} or true) (attrNames taken);
+      unknown = attrNames (removeAttrs said (attrNames taken));
+      shape = prelude.patternOf (f.__functor f);
+    in
+    if (patternOf f).kind == "unreadable" then
+      "a function whose published header cannot be read (`__functor` leads to no lambda, or `__functionArgs` is not a map to Booleans)"
+    else if unsaid != [ ] then
+      "a function whose published header leaves out, or calls optional, ${builtins.toJSON unsaid}, which its lambda requires"
+    else if unknown != [ ] && shape.kind == "set" && !shape.ellipsis then
+      "a function whose published header names ${builtins.toJSON unknown}, which its closed lambda does not accept"
+    else
+      null;
+  # Where a rule path's table holds a published function: under its site, since the identifier says the header. So
+  # a header is read for its own rule alone, and one that throws hides no rule beside it.
+  ruleKey = site: builtins.toJSON { inherit site; };
+  # A function no rule admits. At the loader the refusal is thrown at its position (forced only when that
+  # position is read); in the door's output it is the codomain refusal's witness.
+  refusedAt = mode: pos: f: why: {
+    value =
+      if mode.strict or false then
+        f
+      else
+        throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: ${why}; write a closure with a formals pattern, an open pattern or `{ }:`";
+    found = [ ];
+    bad = [ { inherit pos why; } ];
+  };
   leaf = v: {
     value = v;
     found = [ ];
@@ -408,7 +460,10 @@ let
     if dup != [ ] then
       throw "gen-rules.registrations: duplicate-registration: ${builtins.toJSON dup} are registered by records that differ"
     else
-      attrNames byId;
+      # a published function is held under its site, and a refused one has no identifier
+      builtins.sort builtins.lessThan (
+        filter (id: id != null) (map (k: (head byId.${k}).id or k) (attrNames byId))
+      );
 
   # S1 arm (a): the names under which `cnf.aspectModules` mounts gen-rules' registration table inside the
   # aspect submodule (`lambdasMount`). Read here, from the cnf both sites hand the walk, so the loader and
@@ -436,22 +491,8 @@ let
           id = mode.idOf pos p;
         in
         if p.kind == "unreadable" then
-          {
-            # At the loader the refusal is thrown at its position (forced only when that position
-            # is read); in the door's output it is the codomain refusal's witness.
-            value =
-              if mode.strict or false then
-                f
-              else
-                throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a function whose pattern cannot be read (a primop, or a functor whose __functor is not a lambda); write a closure with a formals pattern, an open pattern or `{ }:`";
-            found = [ ];
-            bad = [
-              {
-                inherit pos;
-                why = "a function whose pattern cannot be read (a primop, or a functor whose __functor is not a lambda)";
-              }
-            ];
-          }
+          refusedAt mode pos f
+            "a function whose pattern cannot be read (a primop, or a functor whose __functor is not a lambda)"
         else
           {
             value = mode.node (conditionOf p) (tm.ref id) p;
@@ -484,6 +525,29 @@ let
               leaf v
           else
             closureAt pos v
+        else if mode ? ruleKey && v ? __functor then
+          let
+            f = publishedOf v;
+            why = faultOf f;
+            w =
+              if why != null then
+                refusedAt mode pos v why
+              else if isModuleFn f then
+                leaf v
+              else
+                closureAt pos f;
+          in
+          {
+            inherit (w) value bad;
+            # listing it reads no header; a refused one has no identifier
+            found = [
+              {
+                key = mode.ruleKey pos;
+                id = if w.found == [ ] then null else (head w.found).id;
+                fn = f;
+              }
+            ];
+          }
         else if isAttrs v && v ? __functor then
           # den v1's `__functor` aspect form is the framework's vocabulary (design open item 9): the
           # loader carries it unlowered; in the door's output it is a function gen-aspects would hold.
@@ -890,6 +954,8 @@ in
     ruleReads
     conditionOf
     isCallable
+    isRule
+    ruleKey
     leaf
     combine
     wrapperAt
