@@ -483,7 +483,6 @@ let
       category = aspects.keyCategory mode.cnf;
       moduleArgs = mode.cnf.moduleArgs;
       tableKeys = mountsOf mode.cnf;
-
       closureAt =
         pos: f:
         let
@@ -622,8 +621,9 @@ let
           let
             ws = mapAttrs (n: aspectAt (pos ++ [ n ])) v;
           in
-          combine (builtins.attrValues ws)
-          // {
+          {
+            found = builtins.concatMap (w: w.found) (builtins.attrValues ws);
+            bad = builtins.concatMap (w: w.bad) (builtins.attrValues ws);
             value = mapAttrs (_: w: w.value) ws;
             homes = map (n: {
               pos = pos ++ [ n ];
@@ -674,7 +674,11 @@ let
         let
           ws = genList (i: elementAt (pos ++ [ i ]) (elemAt xs i)) (length xs);
         in
-        combine ws // { value = map (w: w.value) ws; };
+        {
+          found = builtins.concatMap (w: w.found) ws;
+          bad = builtins.concatMap (w: w.bad) ws;
+          value = map (w: w.value) ws;
+        };
 
       # An include ELEMENT. A declared one (gen-aspects `mkIncludeElement`, marked by the literal
       # `true`) is the framework's own record: carried as written, its payload never read or lowered
@@ -768,8 +772,15 @@ let
               lifts =
                 if v._type == "if" then map (l: l // { wrap = x: v // { content = l.wrap x; }; }) lifts else lifts;
             }
+        else if isCallable v then
+          classLeafAt pos v
         else
-          classLeafAt pos v;
+          {
+            value = v;
+            lifts = [ ];
+            found = [ ];
+            bad = [ ];
+          };
 
       classLeafAt =
         pos: v:
@@ -789,7 +800,7 @@ let
               ) (attrNames p.formals)
             else
               [ ];
-          fnLike = isCallable v && (coords != [ ] || !(isModuleFn v));
+          fnLike = coords != [ ] || !(isModuleFn v);
           liftable =
             fnLike
             && p.kind == "formals"
@@ -860,18 +871,22 @@ let
       # `includes`, after the aspect's own elements, and a wrapped `includes` beside it stands inside
       # the merge the lift adds (`contents` 0, the lifted nodes `contents` 1).
       attrsAt =
-        pos: v:
         let
           addressed = mode.strict or false;
-          inc = v.includes or [ ];
-          lifted = builtins.concatMap (k: map (l: { inherit k l; }) ws.${k}.lifts) classKeys;
+          carried = filter (k: k != "includes") aspects.structuralKeys ++ tableKeys;
+          semantics = mode.cnf.keySemantics or { };
+
+        in
+        pos: v:
+        let
+          lifted = builtins.concatMap (k: map (l: { inherit k l; }) ws.${k}.lifts) declaredKeys.right;
           landing =
             n:
-            if isList inc then
+            if isList (v.includes or [ ]) then
               pos
               ++ [
                 "includes"
-                (length inc + n)
+                (length (v.includes or [ ]) + n)
               ]
             else
               pos
@@ -881,12 +896,15 @@ let
                 1
                 n
               ];
+
+          declaredKeys = builtins.partition (k: category k == "class") (
+            attrNames (builtins.intersectAttrs v semantics)
+          );
+          # The loader skips data. The door still checks it, but neither rebuilds its attributes.
+          untouched = carried ++ declaredKeys.wrong;
           ws = mapAttrs (
             k: c:
-            let
-              cat = category k;
-            in
-            if elem k tableKeys then
+            if addressed && elem k tableKeys then
               # S1 (a): the framework-mounted registration table inside an aspect: carried, never
               # entered (its closures are registrations already).
               leaf c
@@ -904,16 +922,14 @@ let
                     [ ]
                 )
               ) c
-            else if cat == "class" then
+            else if semantics ? ${k} && (!addressed || category k == "class") then
               classAt (pos ++ [ k ]) c
-            else if cat == null then
+            else if !addressed || category k == null then
               aspectAt (pos ++ [ k ]) c
-            else if mode.strict or false then
-              dataAt (pos ++ [ k ]) c
             else
-              leaf c
-          ) v;
-          classKeys = filter (k: category k == "class") (attrNames v);
+              dataAt (pos ++ [ k ]) c
+          ) (if addressed then v else removeAttrs v untouched);
+
           liftWalks = genList (
             n:
             let
@@ -932,27 +948,33 @@ let
               };
             }
           ) (length lifted);
-          base = if ws ? includes then ws.includes.value else [ ];
-          extra = map (w: w.value) liftWalks;
+
           # A definition that wrote no `includes` and lifts nothing defines none, so it enters no
           # priority contest, as an option a nixpkgs definition leaves unset contributes nothing to it.
           # The loader writes the key wherever a class key is, so the key set never waits on a class
           # value, and the empty `mkMerge` there discharges to no definition. The door's output is read
           # as it stands where it is one aspect's only body, so the key is left out there; the door has
           # already forced every lift before it returns (`found`), so that adds no strictness.
-          undefined = !(ws ? includes) && extra == [ ];
+
         in
-        combine (builtins.attrValues ws ++ liftWalks)
-        // {
+        {
+          found = builtins.concatMap (w: w.found) (builtins.attrValues ws ++ liftWalks);
+          bad = builtins.concatMap (w: w.bad) (builtins.attrValues ws ++ liftWalks);
           value =
-            mapAttrs (_: w: w.value) ws
+            # Rebuilding name would erase the position by which two sightings share a class.
+            v
+            // mapAttrs (_: w: w.value) (if addressed then removeAttrs ws untouched else ws)
             // (
-              if classKeys == [ ] || (mode.strict or false) && undefined then
+              if declaredKeys.right == [ ] || addressed && !(ws ? includes) && liftWalks == [ ] then
                 { }
               else
                 {
                   includes =
-                    if undefined then
+                    let
+                      base = if ws ? includes then ws.includes.value else [ ];
+                      extra = map (w: w.value) liftWalks;
+                    in
+                    if !(ws ? includes) && liftWalks == [ ] then
                       merge.mkMerge [ ]
                     else if extra == [ ] then
                       base
@@ -961,7 +983,7 @@ let
                     else if
                       merge ? liftedMerge
                       && ((mode.retainsLifts or false) || (mode.strict or false))
-                      && !(addressed && isList inc)
+                      && !(addressed && isList (v.includes or [ ]))
                     then
                       merge.liftedMerge (ws ? includes) base extra
                     else if isList base then
