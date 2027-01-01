@@ -1043,6 +1043,26 @@ in
       })
       [
         {
+          ctor = "mkForce-keyRef";
+          type = "override";
+          wrap = genMerge.mkForce (p.ref "y");
+        }
+        {
+          ctor = "mkDefault-keyRef";
+          type = "override";
+          wrap = genMerge.mkDefault (p.ref "y");
+        }
+        {
+          ctor = "mkOrder-keyRef";
+          type = "order";
+          wrap = genMerge.mkOrder 5 (p.ref "y");
+        }
+        {
+          ctor = "mkIf-mkForce-keyRef";
+          type = "override";
+          wrap = genMerge.mkIf true (genMerge.mkForce (p.ref "y"));
+        }
+        {
           ctor = "mkMerge";
           type = "merge";
           wrap = w.merge.mkMerge [ { includes = [ s1.inner ]; } ];
