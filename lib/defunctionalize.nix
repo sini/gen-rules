@@ -228,9 +228,9 @@ let
           ];
         };
       guardMode =
-        k:
+        k: retainsLifts:
         {
-          inherit cnf declared;
+          inherit cnf declared retainsLifts;
           where = whereOf k;
           idOf = idOf k;
           node =
@@ -248,7 +248,7 @@ let
               # submodule reads an attrset definition (a functor) as shorthand config, as nixpkgs'
               # submodule does, so the functor is handed over inside a lambda module, gen-aspects'
               # own `_: d.value` idiom.
-              moduleFn = pos: f: moduleFnAt k false pos f;
+              moduleFn = pos: f: moduleFnAt k retainsLifts pos f;
             }
         );
       # The root reaches every aspect's table through the aspect collection it lives in: one entry per
@@ -339,41 +339,27 @@ let
         at: k: c:
         let
           aspectSteps = map (
-            # an entry is a path, or `{ path; retainsLifts; }` (the `rulePaths` record convention): the
-            # mount's statement that its type discharges the independent class role; a bare path pays nothing
             e: cfg:
-            if isAttrs e then
-              if
-                !(
-                  e ? path
-                  && isList e.path
-                  && (!(e ? retainsLifts) || builtins.isBool e.retainsLifts)
-                  && length (attrNames e) == (if e ? retainsLifts then 2 else 1)
-                )
-              then
-                throw "gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got ${
-                  builtins.toJSON (builtins.mapAttrs (_: v: builtins.typeOf v) e)
-                }"
-              else
-                descend [ ] e.path cfg (
-                  pre: v:
-                  (W.walk (
-                    if !(e.retainsLifts or false) then
-                      guardMode k
-                    else if mount == null then
-                      guardMode k // { retainsLifts = true; }
-                    else
-                      guardMode k
-                      // {
-                        retainsLifts = true;
-                        moduleFn = pos: f: moduleFnAt k true pos f;
-                      }
-                  )).${at.entry}
-                    (at.base ++ pre ++ e.path)
-                    v
-                )
+            let
+              spec = if isAttrs e then e else { path = e; };
+            in
+            if
+              isAttrs e
+              && !(
+                e ? path
+                && isList e.path
+                && (!(e ? retainsLifts) || builtins.isBool e.retainsLifts)
+                && length (attrNames e) == (if e ? retainsLifts then 2 else 1)
+              )
+            then
+              throw "gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? true; }` with `path` a list and `retainsLifts` a Boolean; got ${
+                builtins.toJSON (builtins.mapAttrs (_: v: builtins.typeOf v) e)
+              }"
             else
-              descend [ ] e cfg (pre: v: (W.walk (guardMode k)).${at.entry} (at.base ++ pre ++ e) v)
+              descend [ ] spec.path cfg (
+                pre: v:
+                (W.walk (guardMode k (spec.retainsLifts or true))).${at.entry} (at.base ++ pre ++ spec.path) v
+              )
           ) at.aspectPaths;
           step =
             acc: f:

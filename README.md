@@ -149,6 +149,12 @@ edge whose condition holds is TRUE, an edge defeated by its abnormality is FALSE
 condition is absent is FALSE. `unless` is required; write `unless = null` for an edge that no
 abnormality defeats.
 
+An `aspectPaths` entry can be a bare path or `{ path; retainsLifts ? true; }`. On a
+typed aspect mount, the default keeps a lifted class function when an override
+replaces the include list. Use `retainsLifts = false` only for raw data mounts
+whose consumers read the lowered list directly. On typed mounts, setting it to
+false can silently discard a class function when an include list is forced.
+
 ## What it does not do, and does not claim
 
 - **It checks nothing statically about a closure's body.** This is the stated price. The door checks

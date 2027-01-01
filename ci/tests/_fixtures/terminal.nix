@@ -68,10 +68,13 @@ let
           "lambdas"
         ];
         aspectPaths = [
-          [
-            "fw"
-            "aspects"
-          ]
+          {
+            path = [
+              "fw"
+              "aspects"
+            ];
+            retainsLifts = false;
+          }
         ];
         rulePaths = [
           {

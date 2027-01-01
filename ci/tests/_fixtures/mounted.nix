@@ -34,6 +34,10 @@ let
       modules,
       closed ? false,
       extra ? [ ],
+      aspectPath ? {
+        path = [ "aspects" ];
+        retainsLifts = true;
+      },
     }:
     let
       cnf0 = {
@@ -51,12 +55,7 @@ let
           inherit declared;
           key = "s1:${toString i}";
           lambdasPath = at;
-          aspectPaths = [
-            {
-              path = [ "aspects" ];
-              retainsLifts = true;
-            }
-          ];
+          aspectPaths = [ aspectPath ];
         };
       r = merge.evalModuleTree { } (
         [
