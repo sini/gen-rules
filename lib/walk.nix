@@ -685,7 +685,10 @@ let
       # (ADR-0027). A property wrapper round one is transparent, as at every position.
       elementAt =
         pos: v:
-        if isAttrs v && (v.__includeElement or false) == true then
+        # Re-entering a typed reference would lower its descendants again on every incoming path.
+        if isAttrs v && v ? id_hash && v ? key && v ? meta.aspect-chain && !aspects.isGuardLeaf v then
+          leaf v
+        else if isAttrs v && (v.__includeElement or false) == true then
           leaf v
         else if isAttrs v && v ? _type && !(v ? __functor) then
           wrapperAt pos v elementAt
