@@ -283,6 +283,84 @@ in
       };
     };
 
+    test-lower-class-lift-carries-its-condition-lazily =
+      let
+        fn =
+          {
+            thimble,
+            bobbin ? "default",
+            ...
+          }@args:
+          {
+            mark = args.thimble + bobbin;
+          };
+        tree = fx [
+          {
+            fw.aspects = {
+              poison.nixos = w.merge.mkIf (throw "class condition") fn;
+              disabled.nixos = w.merge.mkIf false (
+                w.merge.mkIf (
+                  let
+                    loop = loop;
+                  in
+                  loop
+                ) fn
+              );
+              enabled.nixos = w.merge.mkIf true (w.merge.mkIf true fn);
+              plain.nixos = fn;
+              nested.sub.nixos = w.merge.mkIf false {
+                __functionArgs = {
+                  thimble = false;
+                };
+                __functor = _: { thimble, ... }: { mark = thimble; };
+              };
+              include.includes = [ fn ];
+            };
+          }
+        ];
+        lift = name: builtins.head (tree.node name).includes;
+        poison = lift "poison";
+        declaration = (builtins.fromJSON poison.body.id).declared;
+      in
+      {
+        expr = {
+          reaches = poison.writtenAtClassKey;
+          conditionThrows = throws (poison.__writtenClassCondition or null);
+          disabled = (lift "disabled").__writtenClassCondition or null;
+          enabled = (lift "enabled").__writtenClassCondition or null;
+          plain = (lift "plain").__writtenClassCondition or null;
+          nested = (builtins.head (tree.node "nested").sub.includes).__writtenClassCondition or null;
+          include = (lift "include") ? __writtenClassCondition;
+          inherit (declaration) reads;
+          site = builtins.fromJSON declaration.site;
+          registered = builtins.length (w.registered tree.config.lambdas);
+        };
+        expected = {
+          reaches = "nixos";
+          conditionThrows = true;
+          disabled = false;
+          enabled = true;
+          plain = true;
+          nested = false;
+          include = false;
+          reads = [
+            "bobbin"
+            "thimble"
+          ];
+          site = [
+            "fixture:0"
+            [
+              "fw"
+              "aspects"
+              "poison"
+              "nixos"
+              "content"
+            ]
+          ];
+          registered = 6;
+        };
+      };
+
     test-lower-class-refused = {
       expr = throws ((fx [ { fw.aspects.bad.nixos = { undeclaredCoord, ... }: { }; } ]).node "bad");
       expected = true;

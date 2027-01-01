@@ -770,7 +770,17 @@ let
                 else
                   v // { content = (head ws).value; };
               lifts =
-                if v._type == "if" then map (l: l // { wrap = x: v // { content = l.wrap x; }; }) lifts else lifts;
+                if v._type == "if" then
+                  map (
+                    l:
+                    l
+                    // {
+                      wrap = x: v // { content = l.wrap x; };
+                      condition = v.condition && (l.condition or true);
+                    }
+                  ) lifts
+                else
+                  lifts;
             }
         else if isCallable v then
           classLeafAt pos v
@@ -947,6 +957,8 @@ let
                 w.value
                 // {
                   writtenAtClassKey = x.k;
+                  # A receiving class can decide its wrapper before firing the door.
+                  __writtenClassCondition = x.l.condition or true;
                 }
                 # the definition wrote no list, so this element is no claim on the priority of one
                 // (if ws ? includes then { } else { writtenAlone = true; });

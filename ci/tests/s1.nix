@@ -162,6 +162,47 @@ in
       };
     };
 
+    test-a-module-function-result-carries-its-class-lift-condition =
+      let
+        read =
+          condition:
+          let
+            f = framework {
+              modules = [
+                {
+                  aspects.main =
+                    { config, ... }:
+                    {
+                      nixos = merge.mkIf condition ({ bobbin, ... }: { marker = "class-${bobbin}"; });
+                    };
+                }
+              ];
+            };
+            n = builtins.head (guardsIn f.r.config.aspects.main);
+          in
+          {
+            condition = n.__writtenClassCondition or null;
+            inherit (n.body) id;
+            all = registered f.r.config.lambdas;
+          };
+        enabled = read true;
+        disabled = read false;
+      in
+      {
+        expr = {
+          inherit (enabled) condition;
+          disabled = disabled.condition;
+          sameId = enabled.id == disabled.id;
+          registered = enabled.all == [ enabled.id ] && disabled.all == [ disabled.id ];
+        };
+        expected = {
+          condition = true;
+          disabled = false;
+          sameId = true;
+          registered = true;
+        };
+      };
+
     test-registration-ids-come-from-the-written-position = {
       expr = {
         reorder = (ids [ (A true) (B true) C ] "main") == (ids [ C (B true) (A true) ] "main");
