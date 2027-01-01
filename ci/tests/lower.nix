@@ -294,31 +294,43 @@ in
           {
             mark = args.thimble + bobbin;
           };
+        withList = nixos: {
+          inherit nixos;
+          includes = [ ];
+        };
         tree = fx [
           {
             fw.aspects = {
-              poison.nixos = w.merge.mkIf (throw "class condition") fn;
-              disabled.nixos = w.merge.mkIf false (
-                w.merge.mkIf (
-                  let
-                    loop = loop;
-                  in
-                  loop
-                ) fn
+              poison = withList (w.merge.mkIf (throw "class condition") fn);
+              disabled = withList (
+                w.merge.mkIf false (
+                  w.merge.mkIf (
+                    let
+                      loop = loop;
+                    in
+                    loop
+                  ) fn
+                )
               );
-              enabled.nixos = w.merge.mkIf true (w.merge.mkIf true fn);
+              enabled = withList (w.merge.mkIf true (w.merge.mkIf true fn));
               plain.nixos = fn;
-              nested.sub.nixos = w.merge.mkIf false {
-                __functionArgs = {
-                  thimble = false;
-                };
-                __functor = _: { thimble, ... }: { mark = thimble; };
-              };
+              unwrapped = withList fn;
+              nested.sub = withList (
+                w.merge.mkIf false {
+                  __functionArgs = {
+                    thimble = false;
+                  };
+                  __functor = _: { thimble, ... }: { mark = thimble; };
+                }
+              );
               include.includes = [ fn ];
             };
           }
         ];
-        lift = name: builtins.head (tree.node name).includes;
+        liftOf =
+          a:
+          builtins.head (if a.includes ? __lift then builtins.elemAt a.includes.contents 1 else a.includes);
+        lift = name: liftOf (tree.node name);
         poison = lift "poison";
         declaration = (builtins.fromJSON poison.body.id).declared;
       in
@@ -328,8 +340,10 @@ in
           conditionThrows = throws (poison.__writtenClassCondition or null);
           disabled = (lift "disabled").__writtenClassCondition or null;
           enabled = (lift "enabled").__writtenClassCondition or null;
-          plain = (lift "plain").__writtenClassCondition or null;
-          nested = (builtins.head (tree.node "nested").sub.includes).__writtenClassCondition or null;
+          plain = (lift "plain") ? __writtenClassCondition;
+          inherit (lift "plain") writtenAlone;
+          unwrapped = (lift "unwrapped").__writtenClassCondition or null;
+          nested = (liftOf (tree.node "nested").sub).__writtenClassCondition or null;
           include = (lift "include") ? __writtenClassCondition;
           inherit (declaration) reads;
           site = builtins.fromJSON declaration.site;
@@ -340,7 +354,9 @@ in
           conditionThrows = true;
           disabled = false;
           enabled = true;
-          plain = true;
+          plain = false;
+          writtenAlone = true;
+          unwrapped = true;
           nested = false;
           include = false;
           reads = [
@@ -357,7 +373,7 @@ in
               "content"
             ]
           ];
-          registered = 6;
+          registered = 7;
         };
       };
 

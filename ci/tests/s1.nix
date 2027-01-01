@@ -173,6 +173,7 @@ in
                   aspects.main =
                     { config, ... }:
                     {
+                      includes = [ ];
                       nixos = merge.mkIf condition ({ bobbin, ... }: { marker = "class-${bobbin}"; });
                     };
                 }
