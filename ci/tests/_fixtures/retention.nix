@@ -24,7 +24,10 @@ let
     aspectModules = [ (R.lambdasMount "lambdas") ];
   };
   schema = aspects.mkAspectSchema cnf;
-  raw = [ "raw" ];
+  raw = {
+    path = [ "raw" ];
+    retainsLifts = false;
+  };
   load = R.defunctionalize {
     inherit cnf declared;
     key = "mixed";

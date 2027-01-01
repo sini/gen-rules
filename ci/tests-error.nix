@@ -282,7 +282,7 @@ in
             retainsLifts = "yes";
           };
         }).typed;
-      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got {"path":"list","retainsLifts":"string"}'';
+      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? true; }` with `path` a list and `retainsLifts` a Boolean; got {"path":"list","retainsLifts":"string"}'';
     };
     test-aspect-path-unknown-field = {
       expr =
@@ -293,7 +293,7 @@ in
             mode = "x";
           };
         }).typed;
-      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got {"mode":"string","path":"list","retainsLifts":"bool"}'';
+      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? true; }` with `path` a list and `retainsLifts` a Boolean; got {"mode":"string","path":"list","retainsLifts":"bool"}'';
     };
     test-aspect-path-non-list = {
       expr =
@@ -303,7 +303,7 @@ in
             retainsLifts = true;
           };
         }).typed;
-      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got {"path":"string","retainsLifts":"bool"}'';
+      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? true; }` with `path` a list and `retainsLifts` a Boolean; got {"path":"string","retainsLifts":"bool"}'';
     };
     test-aspect-path-missing-path = {
       expr =
@@ -312,7 +312,7 @@ in
             retainsLifts = true;
           };
         }).typed;
-      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? false; }` with `path` a list and `retainsLifts` a Boolean; got {"retainsLifts":"bool"}'';
+      expectedError.msg = exactly ''gen-rules.defunctionalize: aspect-path-entry: an `aspectPaths` entry is a path (a list of attribute names) or `{ path; retainsLifts ? true; }` with `path` a list and `retainsLifts` a Boolean; got {"retainsLifts":"bool"}'';
     };
     # `lambdaPath` planted beside `lambdasPath` is refused by name through the shared check.
     test-an-unknown-option-on-defunctionalize-is-refused-by-name = {

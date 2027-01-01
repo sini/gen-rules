@@ -13,12 +13,9 @@ let
   weak.includes = genMerge.mkDefault [ q ];
   # Feed the same fired classes to both module engines.
   observe =
-    modules:
+    args:
     let
-      f = m.framework {
-        inherit modules;
-        closed = true;
-      };
+      f = m.framework (args // { closed = true; });
       collect =
         node:
         if m.isGuard node then
@@ -81,7 +78,7 @@ let
     ];
   };
   fromModule = value: define "a" ({ pkgs, ... }: value);
-  observed = builtins.mapAttrs (_: observe) {
+  observed = builtins.mapAttrs (_: modules: observe { inherit modules; }) {
     moduleSame = [ (fromModule (own // force)) ];
     moduleSameWeak = [ (fromModule (own // weak)) ];
     moduleMulti = [
@@ -152,7 +149,7 @@ in
       ];
       expected = builtins.genList (_: kept) 4;
     };
-    test-undeclared = {
+    test-defaults = {
       expr = map (e: read { entry = e; }) [
         path
         { inherit path; }
@@ -162,10 +159,71 @@ in
         }
       ];
       expected = [
-        legacy
-        legacy
+        kept
+        kept
         legacy
       ];
+    };
+    test-default-forced-and-weak-list = {
+      expr =
+        map
+          (
+            aspectPath:
+            map
+              (
+                list:
+                observe {
+                  inherit aspectPath;
+                  modules = [
+                    (define "a" own)
+                    (define "b" list)
+                  ];
+                }
+              )
+              [
+                force
+                weak
+              ]
+          )
+          [
+            path
+            { inherit path; }
+          ];
+      expected = builtins.genList (_: [
+        (both [
+          "Q"
+          "C-b"
+        ])
+        (both [
+          "Q"
+          "C-b"
+        ])
+      ]) 2;
+    };
+    test-default-in-module-result = {
+      expr =
+        map
+          (
+            aspectPath:
+            observe {
+              inherit aspectPath;
+              modules = [
+                (fromModule (own // force))
+                { config.aspects.unread = throw "unrelated typed aspect forced"; }
+              ];
+            }
+          )
+          [
+            path
+            { inherit path; }
+          ];
+      expected = builtins.genList (
+        _:
+        both [
+          "Q"
+          "C-b"
+        ]
+      ) 2;
     };
     test-weak = {
       expr = read {
