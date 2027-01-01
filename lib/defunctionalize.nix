@@ -34,6 +34,22 @@ let
   # One table of records, merged identifier by identifier.
   records = merge.lazyAttrsOf merge.raw;
 
+  # A record under an identifier and one under a site (`walk.ruleKey`) never meet as definitions of one
+  # name, so two rules at one position are told here, by names and with no header read.
+  isPublished = n: builtins.substring 0 8 n == "{\"site\":";
+  twiceIn =
+    rs:
+    let
+      published = builtins.filter isPublished (attrNames rs);
+      written = listToAttrs (
+        map (n: {
+          name = W.ruleKey (builtins.fromJSON n).declared.site;
+          value = null;
+        }) (attrNames (removeAttrs rs published))
+      );
+    in
+    builtins.filter (n: written ? ${n}) published;
+
   # The registration table: an option gen-rules declares and the framework mounts at a path of its
   # choosing (design Section 3 (c)). It holds one table for each aspect and each rule path a module
   # defines, under that place's site (`siteOf`), a prefix of the site its identifiers name. The keys are
@@ -58,21 +74,11 @@ let
           let
             misfiled = builtins.filter (id: !(filed id)) (attrNames rs);
             filed = W.filedUnder site;
-            # A record under an identifier and one under a site (`walk.ruleKey`) never meet as definitions of one
-            # name, so two rules at one position are told here, by names and with no header read.
-            published = builtins.filter (n: builtins.substring 0 8 n == "{\"site\":") (attrNames rs);
-            written = listToAttrs (
-              map (n: {
-                name = W.ruleKey (builtins.fromJSON n).declared.site;
-                value = null;
-              }) (attrNames (removeAttrs rs published))
-            );
-            twice = if published == [ ] then [ ] else builtins.filter (n: written ? ${n}) published;
           in
           if W.isSite site && misfiled != [ ] then
             throw "gen-rules.lambdas: the table of ${site} holds ${toJSON misfiled}, whose identifiers name no closure written there. Write the closure at an aspect or rule position, and the loader registers it."
-          else if twice != [ ] then
-            throw "gen-rules.lambdas: duplicate-registration: two rules stand at ${toJSON twice}, one with a published header: two modules were lowered under one `key`. Give each module its own."
+          else if builtins.any isPublished (attrNames rs) && twiceIn rs != [ ] then
+            throw "gen-rules.lambdas: duplicate-registration: two rules stand at ${toJSON (twiceIn rs)}, one with a published header: two modules were lowered under one `key`. Give each module its own."
           else
             rs
         ) t;
