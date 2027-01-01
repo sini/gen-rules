@@ -350,6 +350,41 @@ in
         };
     };
 
+    # It says as well whether its definition writes a list: one that writes none is no list among the definitions that do.
+    test-a-lifted-node-says-whether-its-definition-writes-a-list = {
+      expr =
+        let
+          alone =
+            aspect:
+            map (n: n.writtenAlone or false) (
+              guardsIn
+                (m.framework {
+                  modules = [ { aspects.main = aspect; } ];
+                  closed = true;
+                }).r.config.aspects.main
+            );
+        in
+        {
+          none = alone { nixos = shapes.req; };
+          empty = alone {
+            nixos = shapes.req;
+            includes = [ ];
+          };
+          beside = alone {
+            nixos = shapes.req;
+            includes = [ ({ bobbin, ... }: { nixos.marker = "part-${bobbin}"; }) ];
+          };
+        };
+      expected = {
+        none = [ true ];
+        empty = [ false ];
+        beside = [
+          false
+          false
+        ];
+      };
+    };
+
     # A node that arrives marked keeps its mark: content the loader lowered, carried by value into what a
     # function returns, is not lowered a second time.
     test-a-marked-node-carried-by-value-keeps-its-mark = {

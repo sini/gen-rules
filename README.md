@@ -73,7 +73,8 @@ names. A function reading coordinates is a closure and is lifted into `includes`
 `has` over the required ones, and a defaulted one the context lacks takes its default. The lifted node
 carries `writtenAtClassKey = "<class>"`, inert data that tells it from the node of a function written in
 `includes`, so gen-aspects can refuse, by class key and argument, one inside an instance whose argument
-nothing supplies. A function at an include position returns an aspect, so put a reference in
+nothing supplies. Where the definition writes no `includes` of its own it carries `writtenAlone` as well, so that it
+counts as no list among the definitions that do. A function at an include position returns an aspect, so put a reference in
 `{ includes = [ ref ]; }`. On a nested open pattern, the door also records the names the function can see
 in `__openDomain`: the intersection of `declared` and `nodeKinds` when both restrict the call. Without
 either restriction the mark is absent and the function sees the whole context. The mark travels on

@@ -943,9 +943,13 @@ let
             # identifier or identity does.
             w
             // {
-              value = w.value // {
-                writtenAtClassKey = x.k;
-              };
+              value =
+                w.value
+                // {
+                  writtenAtClassKey = x.k;
+                }
+                # the definition wrote no list, so this element is no claim on the priority of one
+                // (if ws ? includes then { } else { writtenAlone = true; });
             }
           ) (length lifted);
 
