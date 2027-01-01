@@ -955,6 +955,7 @@ in
     conditionOf
     isCallable
     isRule
+    publishedOf
     ruleKey
     leaf
     combine

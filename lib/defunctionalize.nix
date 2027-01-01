@@ -58,9 +58,21 @@ let
           let
             misfiled = builtins.filter (id: !(filed id)) (attrNames rs);
             filed = W.filedUnder site;
+            # A record under an identifier and one under a site (`walk.ruleKey`) never meet as definitions of one
+            # name, so two rules at one position are told here, by names and with no header read.
+            published = builtins.filter (n: builtins.substring 0 8 n == "{\"site\":") (attrNames rs);
+            written = listToAttrs (
+              map (n: {
+                name = W.ruleKey (builtins.fromJSON n).declared.site;
+                value = null;
+              }) (attrNames (removeAttrs rs published))
+            );
+            twice = if published == [ ] then [ ] else builtins.filter (n: written ? ${n}) published;
           in
           if W.isSite site && misfiled != [ ] then
             throw "gen-rules.lambdas: the table of ${site} holds ${toJSON misfiled}, whose identifiers name no closure written there. Write the closure at an aspect or rule position, and the loader registers it."
+          else if twice != [ ] then
+            throw "gen-rules.lambdas: duplicate-registration: two rules stand at ${toJSON twice}, one with a published header: two modules were lowered under one `key`. Give each module its own."
           else
             rs
         ) t;

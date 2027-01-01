@@ -433,6 +433,56 @@ in
       expectedError.msg = exactly "gen-rules.defunctionalize: fixture:0 at [\"fw\",\"rules\",\"r\"]: a function whose published header cannot be read (`__functor` leads to no lambda, or `__functionArgs` is not a map to Booleans); write a closure with a formals pattern, an open pattern or `{ }:`";
     };
 
+    test-a-written-and-a-published-rule-under-one-key-are-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (genMerge.evalModuleTree { } (
+            [
+              {
+                options.lambdas = R.lambdas;
+                options.rules = genMerge.mkOption { type = genMerge.types.listOf genMerge.types.raw; };
+              }
+            ]
+            ++
+              map
+                (
+                  f:
+                  R.defunctionalize {
+                    cnf = {
+                      nodeKinds = null;
+                      moduleArgs = { };
+                    };
+                    key = "one";
+                    lambdasPath = [ "lambdas" ];
+                    rulePaths = [
+                      {
+                        path = [ "rules" ];
+                        contract = {
+                          emits = [ ];
+                          binds = null;
+                          suppresses = null;
+                        };
+                      }
+                    ];
+                  } { rules = [ f ]; }
+                )
+                [
+                  ({ thimble, ... }: [ ])
+                  {
+                    __functor = _: { thimble, ... }: [ ];
+                    __functionArgs.thimble = false;
+                  }
+                ]
+          )).config.lambdas
+          null;
+      expectedError.msg =
+        "^"
+        + genPrelude.escapeRegex "gen-rules.lambdas: duplicate-registration: two rules stand at "
+        + ".*"
+        + genPrelude.escapeRegex ", one with a published header: two modules were lowered under one `key`. Give each module its own."
+        + "$";
+    };
+
     test-a-conditional-edge-without-unless-is-refused-by-name = {
       expr = R.conditionalEdge {
         head = "e";

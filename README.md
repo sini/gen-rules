@@ -37,6 +37,11 @@ name or calls it optional, and one that names what a closed lambda does not take
 `args:` is that function's own header, the whole context. A record that also carries `ctor`, `over` or `body`, such
 as a function built from a registry, is gen-program's clause first and is carried as written.
 
+Finding one rule reads no other's header, so one that throws costs its own rule only. That holds for a set and for
+a path of a raw type. In a path typed `listOf`, gen-merge reads each element, and a header that throws or is
+refused costs the whole list, by name. A set of rules with an entry `__functor` is one rule itself, and its other
+entries are not rules.
+
 **A body that takes nothing.** A registration's identifier holds `reads`, the names the header takes, or
 `null` for a closure that may read its whole context. A rule body written `{ ... }:` binds nothing, so its
 identifier says `[ ]`, as that of `{ }:` does: what it gives rests on no name of its context, and stays the

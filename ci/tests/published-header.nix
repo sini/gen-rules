@@ -17,13 +17,13 @@ let
     attrValues
     concatMap
     fromJSON
-    functionArgs
     isAttrs
     isList
     length
     mapAttrs
     tryEval
     ;
+  inherit (genPrelude) functionArgs;
   t = (genAlgebra.term genIdentity.hashIdentity).term;
   publish = header: f: {
     __functor = _: f;
@@ -124,6 +124,136 @@ let
     in
     if r.success then ask f r.value here else [ "refused" ];
   readsOf = rule: if rule ? body then (fromJSON rule.body.id).declared.reads else "no rule";
+
+  # modules lowered each under its key, over one path that holds a list of rules
+  listed =
+    keyOf: modules:
+    (genMerge.evalModuleTree { } (
+      [
+        {
+          options.lambdas = genRules.lambdas;
+          options.rules = genMerge.mkOption { type = genMerge.types.listOf genMerge.types.raw; };
+        }
+      ]
+      ++ builtins.genList (
+        i:
+        genRules.defunctionalize {
+          cnf = {
+            nodeKinds = null;
+            moduleArgs = { };
+          };
+          key = keyOf i;
+          lambdasPath = [ "lambdas" ];
+          rulePaths = [
+            {
+              path = [ "rules" ];
+              contract = {
+                emits = [ "delivery" ];
+                binds = null;
+                suppresses = null;
+              };
+            }
+          ];
+        } (builtins.elemAt modules i)
+      ) (length modules)
+    )).config;
+  # two modules, one rule each at the first position of the path: what both say at two thimbles
+  beside =
+    keyOf: one: two:
+    let
+      c = listed keyOf [
+        { rules = [ one ]; }
+        { rules = [ two ]; }
+      ];
+      door = genRules.mkApply {
+        cnf = {
+          nodeKinds = null;
+          moduleArgs = { };
+        };
+        inherit (c) lambdas;
+      };
+      said = concatMap (
+        rule:
+        map (
+          place: if rule ? body then told { inherit door; } place rule.body.id null else [ "no rule" ]
+        ) places
+      ) c.rules;
+      r = tryEval (builtins.deepSeq said said);
+    in
+    if r.success then r.value else "refused";
+
+  # a rule inside a rule names its bobbin, and a callback in its slot returns the one it holds: what each says,
+  # with no plan, so that the callback is found by applying the rules again
+  callbackOf =
+    inner:
+    let
+      c = terminal.mk {
+        planned = false;
+        rules.p = { thimble, ... }: [ inner ];
+      };
+      at =
+        bobbin:
+        let
+          ask =
+            x:
+            (c.door (
+              {
+                context = {
+                  thimble = "x";
+                  inherit bobbin;
+                };
+                sources = {
+                  thimble = world.src "x";
+                  bobbin = world.src bobbin;
+                };
+              }
+              // x
+            )).right;
+          outer = ask { inherit (c.cfg.rules.p.body) id; };
+          id = builtins.head (attrNames outer.scope);
+          said =
+            (builtins.head
+              (ask {
+                inherit id;
+                captured = outer.scope.${id};
+              }).output
+            ).target;
+        in
+        {
+          rule = said.name;
+          callback =
+            (ask {
+              inherit (said.instantiate) id;
+              args.modules = [ ];
+            }).output;
+        };
+    in
+    if (c.cfg.rules.p ? body) then
+      map at [
+        "b0"
+        "b1"
+      ]
+    else
+      "no rule";
+  slot = bobbin: [
+    {
+      ctor = "realize";
+      target = {
+        name = bobbin;
+        instantiate = _: bobbin;
+      };
+    }
+  ];
+  bothPens =
+    map
+      (b: {
+        rule = b;
+        callback = b;
+      })
+      [
+        "b0"
+        "b1"
+      ];
 
   absentOr = v: if v == null then "none" else v;
   required = { thimble, ... }: [ (say thimble) ];
@@ -350,36 +480,7 @@ in
           bare =
             place: f:
             let
-              c =
-                (genMerge.evalModuleTree { } (
-                  [
-                    {
-                      options.lambdas = genRules.lambdas;
-                      options.rules = genMerge.mkOption { type = genMerge.types.listOf genMerge.types.raw; };
-                    }
-                  ]
-                  ++ builtins.genList (
-                    i:
-                    genRules.defunctionalize {
-                      cnf = {
-                        nodeKinds = null;
-                        moduleArgs = { };
-                      };
-                      key = "m${toString i}";
-                      lambdasPath = [ "lambdas" ];
-                      rulePaths = [
-                        {
-                          path = [ "rules" ];
-                          contract = {
-                            emits = [ "delivery" ];
-                            binds = null;
-                            suppresses = null;
-                          };
-                        }
-                      ];
-                    } (builtins.elemAt (place f) i)
-                  ) (length (place f))
-                )).config;
+              c = listed (i: "m${toString i}") (place f);
             in
             {
               clauses = map (r: if r ? body then r.body.id else "no rule") (flat c.rules);
@@ -477,6 +578,86 @@ in
         in
         of (kept required) == of required && of required ? id;
       expected = true;
+    };
+    # One key at one position names one rule, its header written or published. RED while the two kinds of record pass
+    # each other by: one rule was lost and the other fired twice.
+    test-two-modules-under-one-key-are-refused = {
+      expr =
+        let
+          a = { thimble, ... }: [ (say "a-${thimble}") ];
+          b = { thimble, ... }: [ (say "b-${thimble}") ];
+          other = { bobbin, ... }: [ (say "b-${bobbin}") ];
+          one = beside (_: "one");
+        in
+        {
+          writtenFirst = one a (kept b);
+          publishedFirst = one (kept a) b;
+          bothWritten = one a b;
+          bothPublished = one (kept a) (kept b);
+          otherHeaderPublished = one a (kept other);
+          otherHeaderWritten = one (kept a) other;
+          # the control: each under its own key
+          ownKeys = builtins.sort builtins.lessThan (builtins.concatLists (beside toString a (kept b)));
+        };
+      expected = {
+        writtenFirst = "refused";
+        publishedFirst = "refused";
+        bothWritten = "refused";
+        bothPublished = "refused";
+        otherHeaderPublished = "refused";
+        otherHeaderWritten = "refused";
+        ownKeys = [
+          "a-left"
+          "a-left"
+          "a-left"
+          "a-right"
+          "a-right"
+          "a-right"
+          "b-left"
+          "b-left"
+          "b-left"
+          "b-right"
+          "b-right"
+          "b-right"
+        ];
+      };
+    };
+    # RED while the rules are applied again as they were published, and not in one step.
+    test-a-callback-below-a-wrapped-rule-says-what-its-rule-says = {
+      expr =
+        let
+          inner =
+            {
+              bobbin ? "none",
+              ...
+            }:
+            slot bobbin;
+        in
+        {
+          written = callbackOf inner;
+          once = callbackOf (kept inner);
+          twice = callbackOf (kept (kept inner));
+        };
+      expected = {
+        written = bothPens;
+        once = bothPens;
+        twice = bothPens;
+      };
+    };
+    # RED by an abort that nothing catches.
+    test-a-callback-below-a-wrapped-rule-that-requires-a-name = {
+      expr =
+        let
+          inner = { bobbin, ... }: slot bobbin;
+        in
+        {
+          written = callbackOf inner;
+          twice = callbackOf (kept (kept inner));
+        };
+      expected = {
+        written = bothPens;
+        twice = bothPens;
+      };
     };
     test-two-headers-over-one-function-are-two-rules = {
       expr =

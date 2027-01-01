@@ -394,10 +394,12 @@ let
               let
                 x = builtins.elemAt v i;
               in
-              if W.isRule x then
-                (W.walk (if x ? __functor then mode // { ruleKey = null; } else mode)).aspectAt [ i ] x
-              else
+              if !(W.isRule x) then
                 lowerSlots i x
+              else if x ? __functor then
+                (W.walk (mode // { ruleKey = null; })).aspectAt [ i ] x
+              else
+                (W.walk mode).aspectAt [ i ] x
             ) (builtins.length v);
             # Declared terminal slots `{ ctor; at; }`: deduplicated and order-normalised, so a repeated or
             # reordered declaration lowers identically. Presence is decided level by level where the
@@ -649,7 +651,15 @@ let
             dn: ctx:
             let
               od = decode dn.nested.outer;
-              outerFn = if od ? declared then reg.fn else recover od ctx;
+              # an outer with a published header is applied as the lowering read it, in one step
+              outerFn =
+                if od ? declared then
+                  reg.fn
+                else
+                  let
+                    v = recover od ctx;
+                  in
+                  if v ? __functor then W.publishedOf v else v;
               og =
                 if outerFn == null then
                   null
