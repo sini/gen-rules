@@ -494,6 +494,15 @@ let
   isProperty =
     v: isAttrs v && v ? _type && !(v ? __functor) && !(v ? __bodyTerm) && !(aspects.isGuardLeaf v);
 
+  # Whether an override stands round a whole configuration, for a text that names it.
+  overrides =
+    v:
+    isProperty v
+    && (
+      v._type == "override"
+      || v._type == "if" && overrides v.content
+      || v._type == "merge" && builtins.any overrides v.contents
+    );
   heldByModules = [
     "imports"
     "require"
@@ -664,31 +673,17 @@ let
           attrNames (builtins.intersectAttrs v (mode.cnf.keySemantics or { }))
         );
 
-      # An override stands on the `includes` that `attrsAt` adds beside a class key. Over a function lifted into it
-      # it ranks that function; over the empty one it ranks a definition that is none, which is refused by name here
-      # as the module system refuses it, and where it wins.
+      # As `aspectAt`, but for an order under it. Over the empty `includes` that `attrsAt` adds beside a class key an
+      # override ranks a definition that is none, and the module system refuses it where it wins. It is left to do so:
+      # a list of another definition may beat it, and which does is not known here (`overrides` names it in its text).
       overriddenAt =
         pos: v:
-        if isProperty v then
-          if v._type == "order" then orderedAt pos v else wrapperAt pos v overriddenAt
+        if !(isProperty v) then
+          aspectAt pos v
+        else if v._type == "order" then
+          orderedAt pos v
         else
-          let
-            w = aspectAt pos v;
-            list = w.value.includes;
-          in
-          if isAttrs v && isAttrs w.value && w.value ? includes && !(v ? includes) then
-            w
-            // {
-              value = w.value // {
-                includes =
-                  if list._type or null == "merge" && list.contents == [ ] then
-                    throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration (${quoted (attrNames v)}) that a module function returned; write the priority at each key: `{ <key> = mkForce …; }`"
-                  else
-                    list;
-              };
-            }
-          else
-            w;
+          wrapperAt pos v overriddenAt;
 
       # What is refused under an override even where another definition is stronger, and not where a condition is off.
       refusedUnder =
@@ -1247,6 +1242,7 @@ in
     conditionOf
     isCallable
     isRule
+    overrides
     publishedOf
     ruleKey
     leaf

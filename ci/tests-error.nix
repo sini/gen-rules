@@ -967,7 +967,7 @@ in
             ({ config, ... }: genMerge.mkForce { nixos.marker = "B"; })
           ]).includes
           null;
-      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration (`nixos`) that a module function returned; write the priority at each key: `{ <key> = mkForce …; }`";
+      expectedError.msg = "option `main\\.includes' has definitions `listOf' cannot consume \\(s1:0 at \\[\"aspects\",\"main\"\\], where an override \\(`mkForce`, `mkDefault`, `mkOverride`\\) stands round a whole configuration; write the priority at each key\\)";
     };
 
     test-a-closure-beside-the-keys-of-a-module-is-refused-by-name = {
