@@ -903,7 +903,40 @@ in
             )
           ]).includes
           null;
-      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `imports`, which is a key of a module and no setting; write it beside the override: `{ imports = [ … ]; config = mkForce { … }; }`";
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `imports`, which is a key of a module and no setting; write it beside the override: `{ imports = …; config = mkForce { … }; }`";
+    };
+
+    test-an-override-round-a-set-with-config-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            (
+              { config, ... }:
+              genMerge.mkForce {
+                config.nixos.marker = "B";
+                description = "d";
+              }
+            )
+          ]).includes
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `config`, which is a key of a module and no setting; write what it holds among the other settings: `mkForce { … }`";
+    };
+
+    # Beside a guard too, which another function returned: there gen-merge alone ends the evaluation.
+    test-a-require-that-is-no-list-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            (
+              { config, ... }:
+              {
+                require = null;
+                nixos.marker = "B";
+              }
+            )
+          ]).nixos
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\"]: `require` is a null, and names a list of modules; write `require = [ … ]`";
     };
 
     # A closure at a class key keeps no rank in a module that is brought beside settings.

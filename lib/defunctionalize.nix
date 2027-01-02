@@ -152,8 +152,9 @@ let
     override = null;
     module = null;
   };
+  # `where` names the module in the one refusal: a `require` that is no list ends an evaluation where it is joined.
   partsOf =
-    m:
+    where: m:
     if builtins.intersectAttrs structuring m != { } then
       {
         meta = m;
@@ -169,7 +170,11 @@ let
       {
         inherit config;
         meta = removeAttrs (builtins.intersectAttrs beside m) [ "require" ];
-        imports = m.require or [ ] ++ m.imports or [ ];
+        imports =
+          if isList (m.require or [ ]) then
+            m.require or [ ] ++ m.imports or [ ]
+          else
+            throw "gen-rules.defunctionalize: ${where}: `require` is a ${builtins.typeOf m.require}, and names a list of modules; write `require = [ … ]`";
         # modules beside settings, or by `require`
         joined = m ? require || removeAttrs config [ "meta" ] != { };
       };
@@ -498,7 +503,7 @@ let
           { config = lowerConfig at k r; }
         else
           let
-            all = closuresIn k { } r;
+            all = closuresIn at k { } r;
             # whether a closure stands at a class key in this result, or may in a function that it imports
             known = at.beside or false || all.holds;
           in
@@ -513,7 +518,7 @@ let
       # `functions` counts what can't be told before it is applied. A file that is met again on its own way in is
       # one module, as in the module system.
       closuresIn =
-        k: met: m:
+        at: k: met: m:
         if isPath m then
           if met ? ${toString m} then
             {
@@ -521,7 +526,7 @@ let
               functions = 0;
             }
           else
-            closuresIn k (met // { ${toString m} = null; }) (import m)
+            closuresIn at k (met // { ${toString m} = null; }) (import m)
         else if W.isCallable m || !(isAttrs m) then
           {
             holds = false;
@@ -529,8 +534,8 @@ let
           }
         else
           let
-            parts = partsOf m;
-            brought = map (closuresIn k met) parts.imports;
+            parts = partsOf "${whereOf k} at ${toJSON at.base}" m;
+            brought = map (closuresIn at k met) parts.imports;
           in
           {
             holds = (W.walk (guardMode k)).holdsClosure parts.config || builtins.any (b: b.holds) brought;
@@ -576,7 +581,7 @@ let
         else
           let
             k' = m.key or k;
-            parts = partsOf m;
+            parts = partsOf "${whereOf k} at ${toJSON at.base}" m;
             # what an override ranks there is refused where it holds a closure (`configAt`)
             below = if at ? holds && parts.joined then at // { unread = true; } else at;
           in

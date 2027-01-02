@@ -486,6 +486,14 @@ let
   isProperty =
     v: isAttrs v && v ? _type && !(v ? __functor) && !(v ? __bodyTerm) && !(aspects.isGuardLeaf v);
 
+  heldByModules = [
+    "imports"
+    "require"
+    "config"
+    "options"
+    "disabledModules"
+  ];
+
   # mode = { cnf; declared; idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
   walk =
     mode:
@@ -644,8 +652,9 @@ let
         else
           let
             w = aspectAt pos v;
-            named = k: v.${k} or [ ] != [ ];
-            brings = isAttrs v && (v ? imports || v ? require);
+            # the keys of a module that hold something, which as settings would be lost
+            named = filter (k: v ? ${k} && v.${k} != [ ] && v.${k} != { }) heldByModules;
+            brings = isAttrs v && builtins.any (k: v ? ${k}) heldByModules;
             # Whether this set defines a list. It is the condition of that key, which is there either way: what an
             # aspect writes is known without any class.
             defines =
@@ -654,10 +663,13 @@ let
                   throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration in a module brought by `imports` or `require`, where a class key holds a closure over coordinates, which can't keep that priority; write the definition itself as a function of the coordinates, outside any module function, with the priority on each key"
                 else
                   w.value ? includes
-              else if brings && o.on && (named "imports" || named "require") then
-                throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `${
-                  if named "imports" then "imports" else "require"
-                }`, which is a key of a module and no setting; write it beside the override: `{ imports = [ … ]; config = mkForce { … }; }`"
+              else if brings && o.on && named != [ ] then
+                throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `${head named}`, which is a key of a module and no setting; write ${
+                  if head named == "config" then
+                    "what it holds among the other settings: `mkForce { … }`"
+                  else
+                    "it beside the override: `{ ${head named} = …; config = mkForce { … }; }`"
+                }"
               else
                 v ? includes;
           in

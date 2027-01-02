@@ -100,8 +100,9 @@ results are refused by name (`ci/tests/module-function-result.nix`):
 - A function, a path, or another value that is no attribute set. For a file, return
   `{ imports = [ ./file.nix ]; }`. The path is a change: before, the loader imported such a file, which
   neither gen-merge alone nor nixpkgs does.
-- An override round a set with `imports` or `require`. Write them beside it:
-  `{ imports = [ … ]; config = mkForce { … }; }`.
+- An override round a set with `imports`, `require`, `options`, `disabledModules` or `config`. Write them beside
+  it: `{ imports = [ … ]; config = mkForce { … }; }`.
+- A `require` that is no list.
 
 Open: where such a result holds a closure at a class key, in a module that it imports too, an override round
 a whole configuration ranks the closure among the lists of `includes` and not at its class key, so it may be

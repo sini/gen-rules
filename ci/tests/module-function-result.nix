@@ -297,6 +297,11 @@ in
         };
         path = readings file;
         list = readings [ B ];
+        requireNull = through [ (returning ({ require = null; } // B)) ];
+        requireNullBesideFunction = through [
+          (returning plain)
+          (returning { require = null; })
+        ];
         requireBesideConfig = readings {
           require = [ file ];
           config = B;
@@ -312,6 +317,8 @@ in
         };
         path = refused;
         list = refused;
+        requireNull = "REFUSED";
+        requireNullBesideFunction = "REFUSED";
         requireBesideConfig = refused;
       };
     };
@@ -438,6 +445,14 @@ in
           alone = at (mkForce {
             imports = [ file ];
           });
+          config = at (mkForce {
+            config = C;
+          });
+          options = at (mkForce (B // { options.extra = genMerge.mkOption { }; }));
+          remedyOptions = at {
+            options.extra = genMerge.mkOption { default = null; };
+            config = mkForce B;
+          };
           remedy = at {
             imports = [ C ];
             config = mkForce B;
@@ -459,6 +474,9 @@ in
           imports = each "REFUSED";
           require = each "REFUSED";
           alone = each "REFUSED";
+          config = each "REFUSED";
+          options = each "REFUSED";
+          remedyOptions = each [ "B" ];
           remedy = each [ "B" ];
           remedyDefault = {
             alone = [ "C" ];
