@@ -207,7 +207,7 @@ let
         {
           imports = [
             {
-              __functionArgs = builtins.functionArgs f;
+              __functionArgs = prelude.functionArgs f;
               __functor =
                 _: args:
                 lowerModule {
