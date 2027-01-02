@@ -737,7 +737,8 @@ let
                               _: r: _:
                               r;
                           }
-                        )).aspectAt
+                        )).configAt
+                          { }
                           pos
                           (f args)
                       ).value;
