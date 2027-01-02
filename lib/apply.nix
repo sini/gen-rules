@@ -192,31 +192,60 @@ let
       # Root ids from the admitted body's door clauses; one memo per root, keyed by the root's RECEIVED source
       # projection. A row whose key cannot be formed (a throw, or outside refId's domain) is unplanned, so an
       # unrelated row never decides another row's answer. The memo lives in this door's closure only.
-      recvNames =
+      openCovNames =
+        if declared == null then
+          nodeKinds
+        else if nodeKinds == null then
+          declared
+        else
+          filter (n: builtins.elem n nodeKinds) declared;
+      recvMasks =
         rid:
         let
           p0 = W.patternOf planRegs.${rid}.fn;
+          mkMask = ns: if ns == null then null else genAttrs ns (_: null);
         in
         if p0.kind == "formals" then
-          attrNames p0.formals
+          let
+            m = mkMask (attrNames p0.formals);
+          in
+          {
+            keyMask = m;
+            covMask = m;
+          }
         else if p0.kind == "open" then
-          declared
+          let
+            km = mkMask declared;
+          in
+          {
+            keyMask = km;
+            covMask = if openCovNames == declared then km else mkMask openCovNames;
+          }
         else
-          [ ];
-      projKey =
-        names: srcs:
-        let
-          s0 = if names == null then srcs else intersectAttrs (genAttrs names (_: null)) srcs;
-          chk = T.refId {
-            nested = {
-              outer = "k";
-              sources = s0;
-              position = [ ];
-              reads = null;
-            };
+          {
+            keyMask = { };
+            covMask = { };
           };
+      memoKey =
+        keyMask: covMask: ctx: srcs:
+        let
+          ctx0 = if covMask == null then ctx else intersectAttrs covMask ctx;
         in
-        if chk ? left then null else builtins.toJSON s0;
+        if all (n: srcs ? ${n}) (attrNames ctx0) then
+          let
+            s0 = if keyMask == null then srcs else intersectAttrs keyMask srcs;
+            chk = T.refId {
+              nested = {
+                outer = "k";
+                sources = s0;
+                position = [ ];
+                reads = null;
+              };
+            };
+          in
+          if chk ? left then null else builtins.toJSON s0
+        else
+          null;
       # the root's record of each closure the plan's body names, `null` where it holds none
       planRegs =
         genAttrs
@@ -275,16 +304,16 @@ let
           name = rid;
           value =
             let
-              names = recvNames rid;
+              masks = recvMasks rid;
               rslots = slotsOf planRegs.${rid}.codomain;
             in
             {
-              inherit names;
+              inherit (masks) keyMask covMask;
               rows = listToAttrs (
                 concatMap (
                   row:
                   let
-                    k = builtins.tryEval (projKey names row.sources);
+                    k = builtins.tryEval (memoKey masks.keyMask masks.covMask row.context row.sources);
                   in
                   if k.success && k.value != null then
                     [
@@ -304,10 +333,10 @@ let
         }) planIds
       );
       memoNode =
-        rid: srcs:
+        rid: ctx: srcs:
         let
           m = memo.${rid};
-          k = projKey m.names srcs;
+          k = memoKey m.keyMask m.covMask ctx srcs;
         in
         if k != null && m.rows ? ${k} then m.rows.${k} else null;
       # the node of an id's parent: a planned root, or a planned node's sidecar entry; null when unplanned
@@ -318,7 +347,7 @@ let
           od = decode o;
         in
         if memo ? ${o} then
-          memoNode o call.sources
+          memoNode o call.context call.sources
         else if od != null && od ? nested then
           let
             pp = nodeOf call od;
@@ -529,7 +558,7 @@ let
         else if memo ? ${call.id} then
           # `args` at a root id is the base door's refusal (`not-a-terminal-slot`), never the row's firing
           let
-            n = if (call.args or null) != null then null else memoNode call.id call.sources;
+            n = if (call.args or null) != null then null else memoNode call.id call.context call.sources;
           in
           if n != null then n.res else compute call
         # A rule asked for by its identifier alone. A row holds it as applied in the row's own context, and a root

@@ -136,9 +136,7 @@ accept one.
 `plan = { body; at = [ { context; sources; } ]; }` is the value the framework fires. With it, the
 door indexes each fired root that declares at least one slot, once per door, by the sources the root
 receives (for a body `{ ... }:`, by those of every declared coordinate), so a planned terminal is answered
-from that firing's own result without re-applying the rule. A row answers every call whose received sources match it: the framework's obligation is that
-equal received sources carry equal received context, and a call that breaks it is answered with the
-row's firing. A call to a root id that carries `args` is computed as on the door with no plan.
+from that firing's own result without re-applying the rule. A row answers every call whose received sources match it, provided every received coordinate present in `context` carries a `sources` entry: the door itself leaves any row or call with an unsourced present received coordinate unplanned (without forcing `context` values), while the framework's obligation remains that equal received sources carry equal received context — a source that names one value while `context` holds another is still answered with the row's firing. A call to a root id that carries `args` is computed as on the door with no plan.
 A root with no slots is not indexed. A row whose key cannot be formed, a terminal outside the
 plan, a nested rule asked for without its closure, and a door with no plan all take the positional path, which re-applies each level of the
 nesting chain once. The index is private to the door, and no output carries it.
