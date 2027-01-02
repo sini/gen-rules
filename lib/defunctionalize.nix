@@ -543,7 +543,23 @@ let
         then
           m
         else if isPlain m then
-          { config = lowerConfig at k m; }
+          {
+            config = lowerConfig at k m;
+          }
+          // (
+            # the file of its definitions, which gen-merge names in a refusal
+            if at.entry == "configAt" && m ? _type then
+              {
+                _file = "${whereOf k} at ${toJSON at.base}${
+                  if W.overrides m then
+                    ", where an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration; write the priority at each key"
+                  else
+                    ""
+                }";
+              }
+            else
+              { }
+          )
         else
           let
             k' = m.key or k;
