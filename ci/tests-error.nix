@@ -255,9 +255,57 @@ let
   refusal =
     pos:
     "gen-aspects.guard: aspect `${placedMain}`: guard-codomain: the closure's output holds a keyRef as the whole aspect result; put the keyRef in `{ includes = [ ref ]; }` at ${pos}";
+  # A closure's output holding a derivation where an aspect is expected: refused, at its position
+  # shaped as `derivation` makes one: it holds itself twice over
+  drv =
+    let
+      d = {
+        type = "derivation";
+        outPath = "/x";
+        drvPath = "/y";
+        out = d;
+        all = [ d ];
+      };
+    in
+    d;
+  heldDrv =
+    body:
+    s1Fire [
+      {
+        key = "d";
+        config.aspects.main.includes = [ ({ thimble, ... }: body) ];
+      }
+    ] s1.ctx;
+  drvRefused =
+    pos:
+    firstLine "gen-aspects.guard: aspect `main.includes.[\"kd\",\"aspects\",\"main\",\"includes\",0]`: guard-codomain: the closure's output holds a derivation at an aspect position, under a key that is no class and no declared data key (a package goes into a class's content, `meta` or a declared data key) at ${pos}";
 in
 {
   flake.testsError = {
+    test-a-derivation-at-an-undeclared-key-of-an-output-is-refused-by-name = {
+      expr = heldDrv { buildTool = drv; };
+      expectedError.msg = drvRefused ''["buildTool"]'';
+    };
+    # a misspelt class beside the package: refused, where stopping the search alone would serve it
+    test-a-misspelt-class-beside-a-derivation-is-refused = {
+      expr = heldDrv {
+        buildTool = drv;
+        nixoss.marks = [ "typo" ];
+      };
+      expectedError.msg = drvRefused ''["buildTool"]'';
+    };
+    test-a-nested-derivation-in-an-output-is-refused-by-name = {
+      expr = heldDrv { sub.buildTool = drv; };
+      expectedError.msg = drvRefused ''["sub","buildTool"]'';
+    };
+    test-a-derivation-as-the-whole-output-is-refused-by-name = {
+      expr = heldDrv drv;
+      expectedError.msg = drvRefused "[]";
+    };
+    test-a-derivation-in-the-includes-of-an-output-is-refused-by-name = {
+      expr = heldDrv { includes = [ drv ]; };
+      expectedError.msg = drvRefused ''["includes",0]'';
+    };
     test-returned-key-ref-is-refused-by-name = {
       expr = p.fire (_: p.ref "y");
       expectedError.msg = exactly (refusal "[]");

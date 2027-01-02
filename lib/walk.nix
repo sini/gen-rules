@@ -183,6 +183,12 @@ let
     found = [ ];
     bad = [ { inherit pos why; } ];
   };
+  # A derivation refers to itself (`out`, `all`), so a search for functions that enters one does not end.
+  # Only a search asks this, and a search has already forced every attribute: a value's reader reads no more
+  # than before. `outPath` and `drvPath` are asked by name and never read, `type` last: a set holding all three
+  # says in every way that it is a derivation, and is not searched even where it was written by hand.
+  # `lib.toDerivation` gives no `drvPath`, so its result is searched as any set is.
+  isDerivation = v: v ? outPath && v ? drvPath && (v.type or null) == "derivation";
   leaf = v: {
     value = v;
     found = [ ];
@@ -668,7 +674,7 @@ let
               }
             ];
           }
-        else if isAttrs v then
+        else if isAttrs v && !(isDerivation v) then
           let
             ws = mapAttrs (k: dataAt (pos ++ [ k ])) v;
           in
@@ -953,6 +959,9 @@ let
               dataAt (pos ++ [ k ]) c
           ) (if addressed then v else removeAttrs v untouched);
 
+          derivation = isDerivation v;
+          searched = builtins.attrValues ws ++ liftWalks;
+
           liftWalks = genList (
             n:
             let
@@ -985,8 +994,21 @@ let
 
         in
         {
-          found = builtins.concatMap (w: w.found) (builtins.attrValues ws ++ liftWalks);
-          bad = builtins.concatMap (w: w.bad) (builtins.attrValues ws ++ liftWalks);
+          # A derivation is not searched. In the door's output it would then be carried and served in silence,
+          # so it is refused there by name.
+          found = if derivation then [ ] else builtins.concatMap (w: w.found) searched;
+          bad =
+            if !derivation then
+              builtins.concatMap (w: w.bad) searched
+            else if addressed then
+              [
+                {
+                  inherit pos;
+                  why = "a derivation at an aspect position, under a key that is no class and no declared data key (a package goes into a class's content, `meta` or a declared data key)";
+                }
+              ]
+            else
+              [ ];
           value =
             # Rebuilding name would erase the position by which two sightings share a class.
             v

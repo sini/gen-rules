@@ -100,7 +100,7 @@ one.
 | `unregistered`               | the id is well-formed, but nothing is registered under its root                                                                                                                                                  |
 | `source-rebound`             | a nested closure meets a coordinate from a different source than the one it was written for; a rule and a callback are held to every level above them                                                            |
 | `required-coordinate-absent` | the door was called without a required formal                                                                                                                                                                    |
-| `guard-codomain`             | a guard closure's output holds a function outside a class key or an aspect position                                                                                                                              |
+| `guard-codomain`             | a guard closure's output holds a function outside a class key or an aspect position, or a derivation at an aspect position                                                                                       |
 | `rule-codomain`              | a rule closure's output is not a list of declarations gen-program's rows know                                                                                                                                    |
 | `codomain-breach`            | a fired declaration falls outside the declared `emits`/`binds`/`suppresses`                                                                                                                                      |
 | `source-identity-malformed`  | a received source is outside refId's `<kind>:<sha256 hex>` and the firing carries a nested closure, or the firing holds a declaration of a ctor its contract declares a terminal slot for (presence is not read) |
@@ -193,6 +193,15 @@ abnormality defeats.
   suppresses) belongs to the first analysis that reads heads, and no such analysis exists.
 - **It solves nothing.** The patterns emit declarations; gen-program builds the program and
   gen-scope solves it.
+- **It does not search a derivation for closures.** A derivation holds itself, so the search would not
+  end. It is a set holding `outPath` and `drvPath` (asked by name, never read) whose `type` is
+  `"derivation"`; a set written by hand with all three says in every way that it is one, and a closure in
+  it is not lowered. Where a closure's output holds one at an aspect position it is refused by name
+  (`guard-codomain`); a package goes into a class's content, `meta` or a declared data key, and is handed
+  on whole (`ci/tests/derivation.nix`).
+- **It does not bound the search over other sets that hold themselves.** The smallest such program is
+  `{ config, ... }: { x = let y = { again = y; }; in y; }` at an aspect position, which ends in Nix's
+  `stack overflow`. The result of `lib.toDerivation` is one of them: it holds itself and has no `drvPath`.
 
 ## Running it
 
