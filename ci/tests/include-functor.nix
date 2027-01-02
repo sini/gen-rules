@@ -54,6 +54,38 @@ let
       (load { fw.aspects.a.includes = [ inc ]; })
     ]).config.fw;
   readOut = res: if res ? left then { refused = res.left.code; } else res.right.output;
+  fireWrapper =
+    declared: wrapper: context: sources:
+    let
+      loadD = R.defunctionalize {
+        inherit cnf declared;
+        key = "a";
+        lambdasPath = [
+          "fw"
+          "lambdas"
+        ];
+        aspectPaths = [
+          [
+            "fw"
+            "aspects"
+          ]
+        ];
+      };
+      cfg =
+        (M.evalModuleTree { } [
+          decls
+          (loadD { fw.aspects.a.includes = [ wrapper ]; })
+        ]).config.fw;
+      door = R.mkApply {
+        inherit (cfg) lambdas;
+        inherit cnf declared;
+      };
+      ref = builtins.head cfg.aspects.a.includes;
+    in
+    door {
+      id = ref.body.id;
+      inherit context sources;
+    };
 in
 {
   flake.tests.include-functor = {
@@ -224,6 +256,108 @@ in
         xMarks = true;
         yMarks = true;
       };
+    };
+
+    test-header-optional-where-lambda-requires-serves-when-present = {
+      expr =
+        let
+          wrapper = mkWrapper {
+            thimble = false;
+            bobbin = true;
+          } ({ thimble, bobbin }: { T.marks = [ "${thimble}:${bobbin}" ]; });
+          res =
+            fireWrapper [ "thimble" "bobbin" ] wrapper
+              {
+                thimble = "x";
+                bobbin = "b";
+              }
+              {
+                thimble = sx;
+                bobbin = "entity:" + builtins.hashString "sha256" "b";
+              };
+        in
+        (readOut res).T.marks;
+      expected = [ "x:b" ];
+    };
+  };
+
+  flake.testsError = {
+    test-published-wrapper-header-omits-required-at-receiver-with-name = {
+      expr =
+        let
+          wrapper = mkWrapper { thimble = false; } (
+            { thimble, bobbin }: { T.marks = [ "${thimble}:${bobbin}" ]; }
+          );
+        in
+        builtins.deepSeq (fireWrapper [ "thimble" "bobbin" ] wrapper
+          {
+            thimble = "x";
+            bobbin = "b";
+          }
+          {
+            thimble = sx;
+            bobbin = "entity:" + builtins.hashString "sha256" "b";
+          }
+        ) null;
+      expectedError.msg = "called without required argument";
+    };
+
+    test-published-wrapper-header-omits-required-at-receiver-without-name = {
+      expr =
+        let
+          wrapper = mkWrapper { thimble = false; } (
+            { thimble, bobbin }: { T.marks = [ "${thimble}:${bobbin}" ]; }
+          );
+        in
+        builtins.deepSeq (fireWrapper [ "thimble" "bobbin" ] wrapper
+          {
+            thimble = "x";
+          }
+          {
+            thimble = sx;
+          }
+        ) null;
+      expectedError.msg = "called without required argument";
+    };
+
+    test-published-wrapper-header-names-extra-formal = {
+      expr =
+        let
+          wrapper = mkWrapper {
+            thimble = false;
+            extra = false;
+          } ({ thimble }: { T.marks = [ thimble ]; });
+        in
+        builtins.deepSeq (fireWrapper [ "thimble" "extra" ] wrapper
+          {
+            thimble = "x";
+            extra = "e";
+          }
+          {
+            thimble = sx;
+            extra = "entity:" + builtins.hashString "sha256" "e";
+          }
+        ) null;
+      expectedError.msg = "called with unexpected argument";
+    };
+
+    test-published-wrapper-header-optional-where-lambda-requires-absent = {
+      expr =
+        let
+          wrapper = mkWrapper {
+            thimble = false;
+            bobbin = true;
+          } ({ thimble, bobbin }: { T.marks = [ "${thimble}:${bobbin}" ]; });
+        in
+        builtins.deepSeq (fireWrapper [ "thimble" "bobbin" ] wrapper
+          {
+            thimble = "x";
+          }
+          {
+            thimble = sx;
+          }
+        ) null;
+      expectedError.msg = "called without required argument";
     };
   };
 }
