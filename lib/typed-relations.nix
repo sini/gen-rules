@@ -2,8 +2,7 @@
 #
 # Translates typed schema registries, `kind.refs`, `gen-select` selectors, and field guards into
 # plain-data `{ domains; facts; relations; rules; ... }` for `genProgram.relationalProgram` and
-# `genProgram.aggregate`. Structural checks owned by `genProgram` (arity, unknown relations,
-# cross-domain variables, fact/aggregate tuple bounds) are delegated there.
+# `genProgram.aggregate`. Structural checks owned by `genProgram` are delegated there.
 {
   algebra,
   program,
@@ -21,6 +20,7 @@ let
     elemAt
     filter
     foldl'
+    fromJSON
     genList
     groupBy
     hasAttr
@@ -35,6 +35,7 @@ let
     length
     listToAttrs
     substring
+    tail
     toJSON
     typeOf
     ;
@@ -135,7 +136,6 @@ let
     else
       "scalar";
 
-  # Unwrap `coercedTo` -> `finalType` (keeping `nullOr` if present) so selector checks test final values.
   optionFinalType =
     t:
     if !isAttrs t then
@@ -213,8 +213,6 @@ let
     ">="
   ];
 
-  # Null operands evaluate to false for every guard operator; mixed-type equality is false/true,
-  # while ordering across distinct types is refused.
   evalGuardOp =
     op: lv: rv:
     if lv == null || rv == null then
@@ -238,19 +236,6 @@ let
       lv > rv
     else
       lv >= rv;
-
-  hasWhen =
-    sel:
-    if !isAttrs sel then
-      false
-    else if sel.__sel or "" == "when" then
-      true
-    else if sel ? selectors && isList sel.selectors then
-      any hasWhen sel.selectors
-    else if sel ? selector then
-      hasWhen sel.selector
-    else
-      false;
 
   typedRelationalProgram =
     prelude.door
@@ -286,24 +271,16 @@ let
           extraDeclarations = args.extraDeclarations or [ ];
           aggSpec = args.aggregate or null;
 
-          # 1. Validate prior and merge known registries (R1/R2).
+          # 1. R1': prior must be a typedRelationalProgram result; a later pass may only name NEW registries.
           _checkPrior =
-            if prior == null then
-              true
-            else if isAttrs prior && (prior ? _typedMeta || (prior ? domains && prior ? signatures)) then
+            if prior == null || (isAttrs prior && prior ? _typedMeta) then
               true
             else
-              throw "gen-rules.typedRelationalProgram: `prior` must be `null`, a `typedRelationalProgram` result, or a `relationalProgram` result";
+              throw "gen-rules.typedRelationalProgram: `prior` must be `null` or a `typedRelationalProgram` result (pass the typed result, not `.solved` or a raw `relationalProgram` result)";
 
-          priorIsTyped = builtins.seq _checkPrior (prior != null && prior ? _typedMeta);
-          priorSolved =
-            if prior == null then
-              null
-            else if priorIsTyped then
-              prior.solved
-            else
-              prior;
-          passIndex = if priorIsTyped then prior._typedMeta.passIndex + 1 else 0;
+          priorSolved = builtins.seq _checkPrior (if prior == null then null else prior.solved);
+          passIndex = builtins.seq _checkPrior (if prior == null then 0 else prior._typedMeta.passIndex + 1);
+          priorRegs = builtins.seq _checkPrior (if prior == null then { } else prior._typedMeta.registries);
 
           _checkRegsInput =
             if !isAttrs registries then
@@ -315,25 +292,26 @@ let
             else
               all (
                 rName:
-                let
-                  reg =
-                    closedRecord "typedRelationalProgram registry '${rName}'"
-                      [
-                        "kind"
-                        "entries"
-                      ]
-                      [ ]
-                      registries.${rName};
-                in
-                if !isAttrs reg.entries then
-                  throw "gen-rules.typedRelationalProgram: registry '${rName}'.entries must be an attrset"
+                if priorRegs ? ${rName} then
+                  throw "gen-rules.typedRelationalProgram: registry '${rName}' was already given in an earlier pass; leave it out (the prior carries it), or for new data start a new first pass"
                 else
-                  builtins.seq (requireSchemaKind "typedRelationalProgram" reg.kind) true
+                  let
+                    reg =
+                      closedRecord "typedRelationalProgram registry '${rName}'"
+                        [
+                          "kind"
+                          "entries"
+                        ]
+                        [ ]
+                        registries.${rName};
+                  in
+                  if !isAttrs reg.entries then
+                    throw "gen-rules.typedRelationalProgram: registry '${rName}'.entries must be an attrset"
+                  else
+                    builtins.seq (requireSchemaKind "typedRelationalProgram" reg.kind) true
               ) (attrNames registries);
 
-          knownRegs =
-            (if priorIsTyped then prior._typedMeta.registries else { })
-            // (builtins.seq _checkRegsInput registries);
+          knownRegs = priorRegs // (builtins.seq _checkRegsInput registries);
           knownRegNames = attrNames knownRegs;
 
           regMarkGroups = groupBy (x: x.mark) (
@@ -358,6 +336,17 @@ let
           );
           byRegId = builtins.mapAttrs indexKindRegistry knownRegs;
           regIds = builtins.mapAttrs (_: m: attrNames m) byRegId;
+
+          # R3': One form of a reference (canonical entity or registered id_hash).
+          refIdOf =
+            who: toReg: val:
+            let
+              id = if isAttrs val && isString (val.id_hash or null) then val.id_hash else val;
+            in
+            if isString id && (byRegId.${toReg} ? ${id}) then
+              id
+            else
+              throw "gen-rules.${who}: reference expects a registered entity or id_hash in '${toReg}', got ${toJSON val}";
 
           findRegOfId =
             id:
@@ -418,18 +407,7 @@ let
             else
               throw "gen-rules.typedRelationalProgram: `facts` must be an attrset or a list, got ${typeOf rawFacts}";
 
-          priorSigs =
-            if prior == null then
-              { }
-            else if priorIsTyped then
-              prior._typedMeta.allSigs
-            else
-              listToAttrs (
-                map (name: {
-                  name = relTagKey name;
-                  value = prior.signatures.${name};
-                }) (attrNames prior.signatures)
-              );
+          priorSigs = if prior == null then { } else prior._typedMeta.allSigs;
 
           rawLitsOfRule =
             r:
@@ -579,16 +557,6 @@ let
           allSigs = priorSigs // factSigByKey // inputSigByKey // relSigByKey;
 
           # 3. R3: Single selector walk with kind in hand.
-          checkRefTarget =
-            ruleName: toReg: val:
-            let
-              id = if isAttrs val && isString (val.id_hash or null) then val.id_hash else val;
-            in
-            if isString id && (byRegId.${toReg} ? ${id}) then
-              true
-            else
-              throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector reference expects an entity or id_hash in '${toReg}', got ${toJSON val}";
-
           validateSelector =
             ruleName: regName: regKind: parentInfo: sel:
             if !isAttrs sel || !(sel ? __sel) then
@@ -616,21 +584,22 @@ let
                         toReg = head (filter (rName: knownRegs.${rName}.kind.kind == refInfo.refKind) knownRegNames);
                         c = refContainerOf (refInfo.type or null);
                         v = sel.a.${k};
+                        chk = x: builtins.seq (refIdOf "typedRelationalProgram rule '${ruleName}' selector" toReg x) true;
                       in
                       if c == "list" then
                         if isList v then
-                          all (checkRefTarget ruleName toReg) v
+                          all chk v
                         else
                           throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector ref list '${k}' expects a list"
                       else if c == "attrs" then
                         if isAttrs v && !(v ? id_hash) then
-                          all (checkRefTarget ruleName toReg) (attrValues v)
+                          all chk (attrValues v)
                         else
                           throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector ref attrs '${k}' expects an attrset"
                       else if v == null then
                         true
                       else
-                        checkRefTarget ruleName toReg v
+                        chk v
                     else if regKind.options ? ${k} then
                       let
                         ft = optionFinalType (regKind.options.${k}.type or null);
@@ -961,7 +930,7 @@ let
             ++ concatMap (r: attrValues r.varRegs) checkedRules
           );
 
-          # Disjoint id_hash across used registries.
+          # Check id_hash disjointness across all known registries (prior + current, used or unused).
           _crossDisjoint =
             let
               tagged = concatMap (
@@ -970,7 +939,7 @@ let
                   inherit id;
                   reg = r;
                 }) regIds.${r}
-              ) usedRegs;
+              ) knownRegNames;
               grouped = groupBy (x: x.id) tagged;
               dups = filter (id: length grouped.${id} > 1) (attrNames grouped);
             in
@@ -1000,7 +969,7 @@ let
                   let
                     p = m.${id}.${pf} or null;
                   in
-                  if p == null then null else p.id_hash;
+                  if p == null then null else refIdOf "typedRelationalProgram select parent" rName p;
             };
 
           selectCtxByReg = listToAttrs (
@@ -1020,7 +989,12 @@ let
               let
                 p = byRegId.${regName}.${id}.${pf} or null;
               in
-              if p == null then false else select.matches sel.selector p.id_hash selectCtxByReg.${pRegName}
+              if p == null then
+                false
+              else
+                select.matches sel.selector (refIdOf "typedRelationalProgram select parent" pRegName
+                  p
+                ) selectCtxByReg.${pRegName}
             else if tag == "not" && pf != null && pRegName != regName then
               !(matchTypedSelector regName pf pRegName sel.selector id)
             else if tag == "and" && pf != null && pRegName != regName then
@@ -1030,24 +1004,16 @@ let
             else
               select.matches sel id ctx;
 
-          # 6. Materialize input relations (`kind`, `ref`, `rev`).
+          # 6. Materialize input relations (`kind`, `ref`, `rev`) using R3' one-form refIdOf.
           extractRefPairs =
             s:
             let
               fromMap = byRegId.${s.fromReg};
-              toMap = byRegId.${s.toReg};
               container = refContainerOf (s.refInfo.type or null);
-              checkOne =
-                srcId: target:
-                if !(isAttrs target && isString (target.id_hash or null)) then
-                  throw "gen-rules.typedRelationalProgram: ref '${s.fromReg}.${s.field}' on '${srcId}' is not a canonical gen-schema instance with `id_hash`"
-                else if !(toMap ? ${target.id_hash}) then
-                  throw "gen-rules.typedRelationalProgram: ref '${s.fromReg}.${s.field}' on '${srcId}' points to '${target.id_hash}', which is not in registry '${s.toReg}'"
-                else
-                  [
-                    srcId
-                    target.id_hash
-                  ];
+              mkPair = srcId: target: [
+                srcId
+                (refIdOf "typedRelationalProgram ref '${s.fromReg}.${s.field}' on '${srcId}'" s.toReg target)
+              ];
             in
             concatMap (
               srcId:
@@ -1062,16 +1028,16 @@ let
                 [ ]
               else if container == "list" then
                 if isList raw then
-                  map (checkOne srcId) raw
+                  map (mkPair srcId) raw
                 else
                   throw "gen-rules.typedRelationalProgram: list/set ref '${s.fromReg}.${s.field}' on '${srcId}' expected a list, got ${typeOf raw}"
               else if container == "attrs" then
                 if isAttrs raw && !(raw ? id_hash) then
-                  map (checkOne srcId) (attrValues raw)
+                  map (mkPair srcId) (attrValues raw)
                 else
                   throw "gen-rules.typedRelationalProgram: attrsOf ref '${s.fromReg}.${s.field}' on '${srcId}' expected an attrset of instances, got ${typeOf raw}"
               else
-                [ (checkOne srcId raw) ]
+                [ (mkPair srcId raw) ]
             ) regIds.${s.fromReg};
 
           inputFacts = map (s: {
@@ -1089,19 +1055,34 @@ let
                 ]) (extractRefPairs s);
           }) inputSpecs;
 
-          # Table of all known input/fact/prior-fact/prior-derived tuples for R4 join (including undefined facts).
-          priorDerivedTuples =
+          # R4': Prior tuples come from prior.model over prior.program.atoms (true + undefined + withheld),
+          # passing over plain string atoms of extraDeclarations without parsing.
+          priorModelTuples =
             if prior == null then
               { }
             else
               let
-                byRel = groupBy (xs: head xs) (map builtins.fromJSON prior.program.atoms);
+                withheldSet = prelude.genAttrs prior.model.withheldAtoms (_: true);
+                active = filter (
+                  a:
+                  substring 0 1 a == "["
+                  && (
+                    (withheldSet ? ${a})
+                    || (
+                      let
+                        r = prior.model.resolve a;
+                      in
+                      r.flag == "U" || r.included
+                    )
+                  )
+                ) prior.program.atoms;
+                parsed = filter (xs: isList xs && length xs >= 1 && isString (head xs)) (map fromJSON active);
+                byRel = groupBy head parsed;
               in
-              builtins.mapAttrs (_: xss: map builtins.tail xss) byRel;
+              builtins.mapAttrs (_: xss: map tail xss) byRel;
 
           joinTablesByKey =
-            (if priorIsTyped then prior._typedMeta.joinTables else { })
-            // priorDerivedTuples
+            priorModelTuples
             // listToAttrs (
               map (f: {
                 name = relTagKey f.relation;
@@ -1115,21 +1096,7 @@ let
               }) normalizedFacts
             );
 
-          # 7. Lower selects & guards (with R4 multi-literal hash-join and R1 read-field tracking).
-          collectSelectorAttrs =
-            sel:
-            let
-              tag = sel.__sel;
-            in
-            if tag == "attrs" then
-              filter (k: k != "name") (attrNames sel.a)
-            else if tag == "and" || tag == "any" then
-              concatMap collectSelectorAttrs sel.selectors
-            else if tag == "not" || tag == "has" || tag == "within" then
-              collectSelectorAttrs sel.selector
-            else
-              [ ];
-
+          # 7. Lower selects & guards (with R4/R4'' multi-literal hash-join).
           lowerRuleFilters =
             r:
             let
@@ -1149,31 +1116,6 @@ let
                     index = i;
                   };
                   matchedIds = filter (id: matchTypedSelector regName pf pRegName s.selector id) regIds.${regName};
-                  attrFields = collectSelectorAttrs s.selector;
-                  readRecs = concatMap (
-                    id:
-                    map (f: {
-                      reg = regName;
-                      inherit id;
-                      field = f;
-                      value = byRegId.${regName}.${id}.${f};
-                    }) attrFields
-                  ) regIds.${regName};
-                  whenRec =
-                    if hasWhen s.selector then
-                      [
-                        {
-                          inherit
-                            regName
-                            pf
-                            pRegName
-                            ;
-                          inherit (s) selector;
-                          expectedIds = matchedIds;
-                        }
-                      ]
-                    else
-                      [ ];
                 in
                 {
                   fact = {
@@ -1185,11 +1127,9 @@ let
                     inherit rel;
                     args = [ { var = s.var; } ];
                   };
-                  inherit readRecs whenRec;
                 }
               ) (length sels);
 
-              # R4: hash-join positive input literals sharing variables with `vars`.
               envsForVars =
                 vars:
                 let
@@ -1246,7 +1186,6 @@ let
                         if e == null then [ ] else [ e ]
                       ) (groupedTuples.${k} or [ ])
                     ) envs;
-                  # Greedily join connected input literals covering `vars`.
                   stepJoin =
                     state:
                     if state.remaining == [ ] then
@@ -1280,8 +1219,10 @@ let
                   completed = foldl' (
                     envs: v: concatMap (env: map (id: env // { ${v} = id; }) regIds.${r.varRegs.${v}}) envs
                   ) joined missingVars;
+                  projected = map (env: builtins.intersectAttrs varSet env) completed;
                 in
-                prelude.unique (map (env: builtins.intersectAttrs varSet env) completed);
+                # R4'': never run O(n^2) `unique` over a pure registry Cartesian product.
+                if missingVars != [ ] && joined == [ { } ] then projected else prelude.unique projected;
 
               evalOperand =
                 env: opnd:
@@ -1293,11 +1234,6 @@ let
                   opnd.lit
                 else
                   opnd.id;
-
-              fieldOperands =
-                g:
-                (if isAttrs g.left && g.left ? var && g.left ? field then [ g.left ] else [ ])
-                ++ (if isAttrs g.right && g.right ? var && g.right ? field then [ g.right ] else [ ]);
 
               guardLowered = genList (
                 i:
@@ -1313,20 +1249,9 @@ let
                     rule = r.name;
                     index = i;
                   };
-                  envs = envsForVars vars;
-                  passingEnvs = filter (
-                    env: evalGuardOp g.op (evalOperand env g.left) (evalOperand env g.right)
-                  ) envs;
-                  fOps = fieldOperands g;
-                  readRecs = concatMap (
-                    env:
-                    map (opnd: {
-                      reg = r.varRegs.${opnd.var};
-                      id = env.${opnd.var};
-                      field = opnd.field;
-                      value = byRegId.${r.varRegs.${opnd.var}}.${env.${opnd.var}}.${opnd.field};
-                    }) fOps
-                  ) envs;
+                  passingEnvs = filter (env: evalGuardOp g.op (evalOperand env g.left) (evalOperand env g.right)) (
+                    envsForVars vars
+                  );
                 in
                 {
                   fact = {
@@ -1338,7 +1263,6 @@ let
                     inherit rel;
                     args = map (v: { var = v; }) vars;
                   };
-                  inherit readRecs;
                 }
               ) (length guards);
             in
@@ -1349,69 +1273,14 @@ let
                 pos = r.pos ++ map (x: x.lit) (selLowered ++ guardLowered);
                 neg = r.neg or [ ];
               };
-              readRecs = concatMap (x: x.readRecs) (selLowered ++ guardLowered);
-              whenRecs = concatMap (x: x.whenRec) selLowered;
             };
 
           lowered = map lowerRuleFilters checkedRules;
 
-          # 8. R1: Verify prior's world is unchanged (ids, input tuples, read option values, and `when` tables).
-          _checkPriorWorld =
-            if !priorIsTyped then
-              true
-            else
-              let
-                pm = prior._typedMeta;
-                _idsOk = all (
-                  rName:
-                  let
-                    expectedIds = pm.regIdsByName.${rName};
-                    actualIds = regIds.${rName};
-                  in
-                  if expectedIds == actualIds then
-                    true
-                  else
-                    throw "gen-rules.typedRelationalProgram: registry '${rName}' entities changed since `prior` (expected ${toJSON expectedIds}, got ${toJSON actualIds})"
-                ) (attrNames pm.regIdsByName);
-                _inputsOk = all (
-                  f:
-                  let
-                    rk = relTagKey f.relation;
-                  in
-                  if !(pm.inputTuples ? ${rk}) || pm.inputTuples.${rk} == f.tuples then
-                    true
-                  else
-                    throw "gen-rules.typedRelationalProgram: registry/reference ${toJSON f.relation} changed since `prior`"
-                ) inputFacts;
-                _fieldsOk = all (
-                  rd:
-                  let
-                    actualVal = byRegId.${rd.reg}.${rd.id}.${rd.field};
-                  in
-                  if actualVal == rd.value then
-                    true
-                  else
-                    throw "gen-rules.typedRelationalProgram: field '${rd.field}' on entity '${rd.id}' in registry '${rd.reg}' changed since `prior`"
-                ) pm.readFields;
-                _whenOk = all (
-                  w:
-                  let
-                    actualIds = filter (
-                      id: matchTypedSelector w.regName w.pf w.pRegName w.selector id
-                    ) regIds.${w.regName};
-                  in
-                  if actualIds == w.expectedIds then
-                    true
-                  else
-                    throw "gen-rules.typedRelationalProgram: `when` selector result on registry '${w.regName}' changed since `prior`"
-                ) pm.whenChecks;
-              in
-              _idsOk && _inputsOk && _fieldsOk && _whenOk;
-
-          priorInputTuples = if priorIsTyped then prior._typedMeta.inputTuples else { };
-          allCurrentFacts = builtins.seq (_checkUniqueMarks && _crossDisjoint && _checkPriorWorld) (
+          priorInputKeys = if prior == null then { } else prior._typedMeta.inputKeys;
+          allCurrentFacts = builtins.seq (_checkUniqueMarks && _crossDisjoint) (
             normalizedFacts
-            ++ filter (f: !(priorInputTuples ? ${relTagKey f.relation})) (
+            ++ filter (f: !(priorInputKeys ? ${relTagKey f.relation})) (
               map (f: {
                 inherit (f) relation signature tuples;
               }) inputFacts
@@ -1442,7 +1311,7 @@ let
             rules = map (x: x.rule) lowered;
           };
 
-          # 9. Aggregate: validate tuple tagged rels & registry-scoped group names (delegating rest to gen-program).
+          # 8. Aggregate: validate tuple tagged rels & registry-scoped group names.
           aggResult =
             if aggSpec == null then
               null
@@ -1516,27 +1385,14 @@ let
           _typedMeta = {
             inherit passIndex allSigs;
             registries = knownRegs;
-            regIdsByName =
-              (if priorIsTyped then prior._typedMeta.regIdsByName else { })
-              // listToAttrs (
-                map (rName: {
-                  name = rName;
-                  value = regIds.${rName};
-                }) (attrNames registries)
-              );
-            inputTuples =
-              priorInputTuples
+            inputKeys =
+              priorInputKeys
               // listToAttrs (
                 map (f: {
                   name = relTagKey f.relation;
-                  value = f.tuples;
+                  value = true;
                 }) inputFacts
               );
-            joinTables = joinTablesByKey;
-            readFields =
-              (if priorIsTyped then prior._typedMeta.readFields else [ ]) ++ concatMap (x: x.readRecs) lowered;
-            whenChecks =
-              (if priorIsTyped then prior._typedMeta.whenChecks else [ ]) ++ concatMap (x: x.whenRecs) lowered;
           };
         }
       );

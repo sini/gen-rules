@@ -516,7 +516,7 @@ in
             prior = null;
           };
           s2 = genRules.typedRelationalProgram {
-            registries = regsS;
+            registries = { };
             relations = {
               warn = [ "s" ];
             };
@@ -1368,7 +1368,7 @@ in
             prior = null;
           };
           p2 = genRules.typedRelationalProgram {
-            registries = regsS;
+            registries = { };
             relations = {
               q = [ "s" ];
               fromPrior = [ "s" ];
@@ -1799,7 +1799,6 @@ in
           };
           p2 = genRules.typedRelationalProgram {
             registries = {
-              m = regsM.m;
               h = regsM.h;
             };
             relations = {
@@ -1992,6 +1991,174 @@ in
         mixedEqM1 = "F";
         mixedNeqM1 = "T";
         undefPreserved = "U";
+      };
+    };
+
+    # Fourth-head six holes + guard over prior with both true & undefined tuples
+    test-fourth-head-six-holes-and-prior-guard = {
+      expr =
+        let
+          pTrueUndef = genRules.typedRelationalProgram {
+            registries = regsS;
+            facts = {
+              seed = {
+                signature = [ "s" ];
+                tuples = [ [ "s0" ] ];
+                undefined = [ [ "s1" ] ];
+              };
+            };
+            relations = {
+              cand = [ "s" ];
+            };
+            rules = [
+              {
+                name = "c";
+                head = L "cand" [ "x" ];
+                pos = [ (L "seed" [ "x" ]) ];
+              }
+            ];
+            complete = false;
+            prior = null;
+          };
+          pGuarded = genRules.typedRelationalProgram {
+            registries = { };
+            relations = {
+              out = [ "s" ];
+            };
+            rules = [
+              {
+                name = "g";
+                head = L "out" [ "x" ];
+                pos = [ (L "cand" [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "want";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "prod";
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = pTrueUndef;
+          };
+          pOpenPrior = genRules.typedRelationalProgram {
+            registries = regsS;
+            relations = {
+              openNeg = [ "s" ];
+              w = [ "s" ];
+            };
+            rules = [
+              {
+                name = "w";
+                head = L "w" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                neg = [ (L "openNeg" [ "x" ]) ];
+              }
+            ];
+            complete = false;
+            prior = null;
+          };
+          pWithheldJoin = genRules.typedRelationalProgram {
+            registries = { };
+            relations = {
+              wOut = [ "s" ];
+            };
+            rules = [
+              {
+                name = "wo";
+                head = L "wOut" [ "x" ];
+                pos = [ (L "w" [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "want";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "prod";
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = false;
+            prior = pOpenPrior;
+          };
+        in
+        {
+          trueTuple = tv pGuarded.model (pGuarded.atom "out" [ "s0" ]);
+          undefTuple = tv pGuarded.model (pGuarded.atom "out" [ "s1" ]);
+          withheldOut =
+            !(builtins.tryEval (tv pWithheldJoin.model (pWithheldJoin.atom "wOut" [ "s0" ]))).success;
+          rawPriorRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = { };
+              relations = {
+                x = [ "s" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = pTrueUndef.solved;
+            }
+          );
+          sameKindNewNameRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = {
+                sAlias = regsS.s;
+              };
+              relations = {
+                x = [ "sAlias" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = pTrueUndef;
+            }
+          );
+          sameRegPassedAgainRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                x = [ "s" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = pTrueUndef;
+            }
+          );
+          collidingIdUnusedPriorRegRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = {
+                h = {
+                  kind = kindH;
+                  entries = {
+                    dup = ent "s0" { };
+                  };
+                };
+              };
+              relations = {
+                x = [ "h" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = pTrueUndef;
+            }
+          );
+        };
+      expected = {
+        trueTuple = "T";
+        undefTuple = "U";
+        withheldOut = true;
+        rawPriorRefused = true;
+        sameKindNewNameRefused = true;
+        sameRegPassedAgainRefused = true;
+        collidingIdUnusedPriorRegRefused = true;
       };
     };
   };

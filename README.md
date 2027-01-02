@@ -249,7 +249,9 @@ nix-unit --flake ./ci#tests 2>&1             # diagnostic: names each cell
   constructors over a `gen-schema` kind value (`kind.refs` determines `scalar`, `listOf`/`setOf`,
   or `attrsOf` reference extraction).
 - `typedRelationalProgram { registries; relations; rules; complete; prior; facts ?; interpretation ?; extraDeclarations ?; aggregate ?; }`:
-  validates all closed keys, selector ASTs (`gen-select`), guard operands/operators (`null`
+  with `prior`, `registries` names only new registries (re-passing a `prior` registry is refused by
+  name; in a later pass, read a referenced entity through its relation, not through a field on the
+  entry). Validates all closed keys, selector ASTs (`gen-select`), guard operands/operators (`null`
   operands evaluate to `false` for all operators; distinct non-null Nix types are refused),
   `prior` invariants, and `aggregate` groups upfront before lowering to `genProgram.relationalProgram`
   and `genProgram.aggregate`. `aggregate` groups carry no kind (any registered entity `id_hash`, or
