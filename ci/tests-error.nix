@@ -899,7 +899,7 @@ in
             ({ config, ... }: genMerge.mkForce { nixos = { thimble, ... }: { marker = "f"; }; })
           ]).nixos
           null;
-      expectedError.msg = "a closure over coordinates at class key `nixos`, in a configuration that carries a priority as a whole, stands beside a guard of the same aspect";
+      expectedError.msg = "a closure over coordinates at class key `nixos`, in a configuration that carries a priority as a whole, stands beside a guard of the same aspect, where it can't keep that priority; write the priority on each setting that the closure returns";
     };
 
     # A closure in the result of a module function a closure returned.

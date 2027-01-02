@@ -90,6 +90,10 @@ let
           type = lib.types.listOf lib.types.str;
           default = [ ];
         };
+        options.description = lib.mkOption {
+          type = lib.types.str;
+          default = "";
+        };
       };
     in
     orRefused (
@@ -389,15 +393,16 @@ in
       };
     };
 
-    # A guard under an order keeps it, since gen-aspects orders what a guard says at each key; a plain
-    # set beside that guard is refused where it is read. A guard of what was right before this lowering, which
+    # A guard under an order is the guard that writes the order at each key of its body; a plain set beside it
+    # is refused where it is read. A guard of what was right before this lowering, which
     # had no `configAt`: it is no witness of a fault that the lowering repairs.
-    test-an-order-round-a-guard-is-handed-on = {
+    test-an-order-round-a-guard-is-written-in-it = {
       expr =
         let
           guard = genAspects.guard (genAlgebra.term genIdentity.hashIdentity).term.always {
             description = "g";
           };
+          written = order: guard // { body.description = order "g"; };
           at = v: (lowering.configAt [ ] v).value;
           merged = at (
             mkBefore (mkMerge [
@@ -407,9 +412,9 @@ in
           );
         in
         {
-          alone = at (mkBefore guard) == mkBefore guard;
-          ifOn = at (mkIf true (mkAfter guard)) == mkIf true (mkAfter guard);
-          beside = builtins.head merged.contents == mkBefore guard;
+          alone = at (mkBefore guard) == written mkBefore;
+          ifOn = at (mkIf true (mkAfter guard)) == mkIf true (written mkAfter);
+          beside = builtins.head merged.contents == written mkBefore;
           plain = orRefused (builtins.elemAt merged.contents 1);
         };
       expected = {
@@ -671,6 +676,74 @@ in
         ];
         orderBelow = "REFUSED";
         none = [ "B" ];
+      };
+    };
+
+    # The remedy that the refusal beside a guard names, run there: beside a guard alone, with a plain definition
+    # and with another function.
+    test-a-priority-on-the-setting-serves-beside-a-guard = {
+      expr =
+        let
+          ranked = rank: {
+            nixos =
+              { thimble, ... }:
+              {
+                marks = rank [ "class-${thimble}" ];
+              };
+          };
+          beside =
+            rank:
+            builtins.mapAttrs (_: ds: through ([ (guardOf "g") ] ++ ds ++ [ (returning (ranked rank)) ])) {
+              guard = [ ];
+              plain = [ plain ];
+              function = [ (returning C) ];
+            };
+        in
+        {
+          force = beside mkForce;
+          default = beside mkDefault;
+        };
+      expected = {
+        force = {
+          guard = [ "class-x" ];
+          plain = [ "class-x" ];
+          function = [ "class-x" ];
+        };
+        default = {
+          guard = [ "g" ];
+          plain = [
+            "g"
+            "p"
+          ];
+          function = [
+            "C"
+            "g"
+          ];
+        };
+      };
+    };
+
+    # A plain definition is ranked whole, as in nixpkgs: a stronger one beside it takes the aspect, whatever it
+    # writes. The same before this lowering.
+    test-a-default-plain-definition-yields-whole = {
+      expr =
+        let
+          ds = [
+            (mkDefault B)
+            {
+              description = "h";
+              # there to be read, and weaker than any class value
+              nixos = mkOverride 1499 { };
+            }
+          ];
+        in
+        {
+          through = through ds;
+          nixpkgs = native ds;
+        };
+      expected = {
+        through = [ ];
+        nixpkgs = [ ];
       };
     };
 

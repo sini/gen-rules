@@ -99,10 +99,13 @@ priority at the class key, and a list written beside it keeps it at `includes`. 
 
 - `mkBefore` or `mkAfter` round a whole configuration or a closure, which orders no list. Round a guard it is kept.
 - A function, a path, or another value that is no attribute set. For a file, return `{ imports = [ ./file.nix ]; }`.
-- A closure at a class key of a configuration that carries a priority as a whole, beside a guard of the same aspect:
-  write the closure in `includes`, and the priority at the class key beside it. Served there still is a `mkForce` that
-  loses, and a `mkDefault` whose definition writes a list or meets one of another definition. Such a default is ranked
-  against the guards that hold where the aspect is read, not against a guard that holds only for an entity below.
+  The path is a change: before, the loader imported such a file, which neither gen-merge alone nor nixpkgs does.
+- A closure at a class key of a configuration that carries a priority as a whole, beside a guard of the same aspect.
+  Write the priority on each setting that the closure returns: `nixos = { host, ... }: { <setting> = mkDefault …; }`.
+  There it ranks that setting among all that the class gets, from included aspects too. Served there still is a
+  `mkForce` that loses, and a `mkDefault` whose definition writes a list or meets one of another definition. Such a
+  default is ranked against the guards that hold where the aspect is read, not against one that holds only for an
+  entity below.
 
 **The door** returns `{ right = { output; scope; }; }` or a refusal value
 `{ left = { code; witness; }; }`. It never throws. These are the refusal codes:

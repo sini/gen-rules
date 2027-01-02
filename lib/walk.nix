@@ -482,6 +482,24 @@ let
       filter (m: isAttrs m && (m.key or null) == mountKey) (cnf.aspectModules or [ ])
     );
 
+  # Outside the walk, which is made for every definition: these two ask nothing of its mode.
+  isProperty = v: isAttrs v && v ? _type && !(v ? __functor) && !(aspects.isGuardLeaf v);
+  # An order round a guard, written at each key of the guard's body. Around the guard it would be read as its keys.
+  ordersIn =
+    order: b:
+    if aspects.isGuardLeaf b && b ? body then
+      b // { body = ordersIn order b.body; }
+    else if isAttrs b && b ? _type && (b._type == "if" || b._type == "override") then
+      b // { content = ordersIn order b.content; }
+    else if isAttrs b && b._type or null == "merge" then
+      b // { contents = map (ordersIn order) b.contents; }
+    else if isAttrs b && b._type or null == "order" then
+      ordersIn (x: order (b // { content = x; })) b.content
+    else if isAttrs b && !(aspects.isGuardLeaf b) && !(b ? __bodyTerm) && !(b ? __functor) then
+      mapAttrs (_: order) b
+    else
+      order b;
+
   # mode = { cnf; declared; idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
   walk =
     mode:
@@ -598,8 +616,8 @@ let
       # from under it, and a function lifted there keeps its rank where it was written: its node says nothing where
       # another definition of its class key is stronger (`mode.options`, the options of the module). An order
       # round all of it orders no list, and the module system would read its marker as settings. So each key under
-      # one is refused where it is read, and under a condition that is off none is. A guard under one keeps it
-      # (`order`): gen-aspects orders what the guard says at each key.
+      # one is refused where it is read, and under a condition that is off none is. A guard under one says the
+      # order at each key of its body (`ordersIn`), as a guard that is written so does.
       configAt = configIn true;
       # `alone`: nothing but a condition stands round it
       configIn =
@@ -689,7 +707,7 @@ let
             ranks = alone && priority >= 100;
             unranked =
               k:
-              throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a closure over coordinates at class key `${k}`, in a configuration that carries a priority as a whole, stands beside a guard of the same aspect, where it can't keep that priority; write the closure at an aspect position (`includes`), and the priority at the class key beside it";
+              throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a closure over coordinates at class key `${k}`, in a configuration that carries a priority as a whole, stands beside a guard of the same aspect, where it can't keep that priority; write the priority on each setting that the closure returns";
             # A lifted function that is outranked says nothing at its key, as under a written `mkIf`: the list is read
             # without any class key. Registered is the one of the aspect as declared, which does not see what a guard
             # says; the node of the fold does, and its condition stays one of names, as gen-aspects reads that of a class.
@@ -764,11 +782,10 @@ let
             }
           else
             w;
-      isProperty = v: isAttrs v && v ? _type && !(v ? __functor) && !(aspects.isGuardLeaf v);
       orderedAt =
         order: pos: v:
         if aspects.isGuardLeaf v then
-          order v
+          ordersIn order v
         else if isProperty v then
           if v._type == "order" then
             orderedAt (x: order (v // { content = x; })) pos v.content
