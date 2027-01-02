@@ -304,6 +304,8 @@ let
       isCarrier = v: aspects.isGuardLeaf v && v ? fragments;
       isNode = v: isCarrier v || (isAttrs v && !(aspects.isGuardLeaf v) && v ? ${t});
       nested = k: k != t && k != "includes" && aspects.keyCategory cnf k == null;
+      # An option whose declared type holds no aspect holds no view, and is not opened to see.
+      plain = aspects.plainOptions cnf;
       nodeView = v: nodeViewOf (if isCarrier v then carrierAspect v else v);
       # The coerced fragments' position trees, united: an aspect with an empty table
       # at every position, `includes` concatenated, a nested key's trees united one level down.
@@ -345,7 +347,7 @@ let
         };
       nodeViewOf = a: {
         own = a.${t};
-        keys = mapAttrs (k: v: if nested k && isNode v then nodeView v else null) a;
+        keys = mapAttrs (k: v: if nested k && isNode v then nodeView v else null) (removeAttrs a plain);
         includes =
           let
             els = filter isNode (if isList (a.includes or null) then a.includes else [ ]);
@@ -490,6 +492,10 @@ let
       filter (m: isAttrs m && (m.key or null) == mountKey) (cnf.aspectModules or [ ])
     );
 
+  # The keys of an aspect that the loader hands on unread. It adds some of its own, once for all its walks
+  # (`mode.carried`).
+  carriedOf = cnf: filter (k: k != "includes") aspects.structuralKeys ++ mountsOf cnf;
+
   # Outside the walk, which is made for every definition: it asks nothing of its mode.
   isProperty =
     v: isAttrs v && v ? _type && !(v ? __functor) && !(v ? __bodyTerm) && !(aspects.isGuardLeaf v);
@@ -511,7 +517,7 @@ let
     "disabledModules"
   ];
 
-  # mode = { cnf; declared; idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
+  # mode = { cnf; declared; carried ? <carriedOf cnf>; idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
   walk =
     mode:
     let
@@ -1082,7 +1088,7 @@ let
       attrsAt =
         let
           addressed = mode.strict or false;
-          carried = filter (k: k != "includes") aspects.structuralKeys ++ tableKeys;
+          carried = mode.carried or (carriedOf mode.cnf);
           semantics = mode.cnf.keySemantics or { };
 
         in
@@ -1254,6 +1260,7 @@ in
     registrations
     mountKey
     mountsOf
+    carriedOf
     patternOf
     ruleReads
     conditionOf

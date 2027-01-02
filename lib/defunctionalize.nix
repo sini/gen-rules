@@ -274,10 +274,13 @@ let
             }
           ];
         };
+      # An option whose declared type holds no aspect is passed over, as `graphFacts` passes over it: what is written
+      # there is for the type to judge, where the option is read, and may not open at all.
+      carried = W.carriedOf cnf ++ aspects.plainOptions cnf;
       guardMode =
         k:
         {
-          inherit cnf declared;
+          inherit cnf declared carried;
           where = whereOf k;
           idOf = idOf k;
           node =
