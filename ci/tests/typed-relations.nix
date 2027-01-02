@@ -2426,5 +2426,224 @@ in
         notByIdS1 = "T";
       };
     };
+
+    # The selector walk is strict below `and` / `any` / `not`; a reference is compared by id on both
+    # sides; what the prior leaves possible (interpreted, withheld) joins under a later guard.
+    test-selector-walk-strict-ref-one-form-and-prior-possible = {
+      expr =
+        let
+          run =
+            a:
+            genRules.typedRelationalProgram (
+              {
+                registries = regsS;
+                relations = {
+                  ok = [ "s" ];
+                };
+                rules = [ ];
+                complete = true;
+                prior = null;
+              }
+              // a
+            );
+          rule =
+            name: extra:
+            {
+              inherit name;
+              head = L name [ "x" ];
+              pos = [ (L kindSRel [ "x" ]) ];
+            }
+            // extra;
+          read =
+            r: rel:
+            map (i: tv r.model (r.atom rel [ i ])) [
+              "s0"
+              "s1"
+            ];
+          selecting =
+            registries: selector:
+            run {
+              inherit registries;
+              rules = [
+                (rule "ok" {
+                  selects = [
+                    {
+                      var = "x";
+                      inherit selector;
+                    }
+                  ];
+                })
+              ];
+            };
+          kindSized = mkKind "sized" {
+            options.size.type = {
+              name = "int";
+              check = builtins.isInt;
+            };
+          };
+          typo = genSelect.attrs { tga = "web"; };
+          nobody = genSelect.attrs { tag = "nobody"; };
+          heldAs = n: {
+            s = {
+              kind = kindS;
+              entries = {
+                a = ent "s0" { inherit n; };
+                b = ent "s1" { n = null; };
+              };
+            };
+          };
+          byId = genSelect.attrs { n = "s1"; };
+          later =
+            prior: rel:
+            read (run {
+              registries = { };
+              inherit prior;
+              relations = {
+                late = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "late";
+                  head = L "late" [ "x" ];
+                  pos = [ (L rel [ "x" ]) ];
+                  guards = [
+                    {
+                      left = {
+                        var = "x";
+                        field = "want";
+                      };
+                      op = "=";
+                      right.lit = "prod";
+                    }
+                  ];
+                }
+              ];
+            }) "late";
+          onlyS1 = {
+            guards = [
+              {
+                left = V "x";
+                op = "=";
+                right.id = "s1";
+              }
+            ];
+          };
+        in
+        {
+          walk = map (sel: refused (selecting regsS sel).declarations) [
+            (genSelect.anyOf [
+              genSelect.star
+              typo
+            ])
+            (genSelect.and [
+              nobody
+              typo
+            ])
+            (genSelect.not (
+              genSelect.and [
+                nobody
+                typo
+              ]
+            ))
+            (genSelect.anyOf [
+              genSelect.star
+              nobody
+            ])
+          ];
+          fieldById = read (selecting (heldAs "s1") byId) "ok";
+          fieldByIdNot = read (selecting (heldAs "s1") (genSelect.not byId)) "ok";
+          fieldByCopy = read (selecting (heldAs (
+            ent "s1" { memo = throw "unread field of a reference"; }
+          )) byId) "ok";
+          interpreted = later (run {
+            rules = [ (rule "ok" onlyS1) ];
+            interpretation = [
+              {
+                rel = "ok";
+                args = [ "s0" ];
+                verdict = "undefined";
+              }
+            ];
+          }) "ok";
+          withheld = later (run {
+            relations = {
+              ok = [ "s" ];
+              never = [ "s" ];
+            };
+            rules = [ (rule "ok" { neg = [ (L "never" [ "x" ]) ]; }) ];
+            complete = false;
+          }) "ok";
+          sameKindUnderANewName =
+            refused
+              (run {
+                registries = {
+                  s2 = regsS.s;
+                };
+                prior = run { rules = [ (rule "ok" { }) ]; };
+                relations = {
+                  late = [ "s" ];
+                };
+              }).declarations;
+          less = read (run {
+            registries = {
+              s = {
+                kind = kindSized;
+                entries = {
+                  a = ent "s0" { size = 1; };
+                  b = ent "s1" { size = 3; };
+                };
+              };
+            };
+            rules = [
+              (rule "ok" {
+                pos = [ (L (genRules.kindRelation kindSized) [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "size";
+                    };
+                    op = "<";
+                    right.lit = 2;
+                  }
+                ];
+              })
+            ];
+          }) "ok";
+        };
+      expected = {
+        walk = [
+          true
+          true
+          true
+          false
+        ];
+        fieldById = [
+          "T"
+          "F"
+        ];
+        fieldByIdNot = [
+          "F"
+          "T"
+        ];
+        fieldByCopy = [
+          "T"
+          "F"
+        ];
+        interpreted = [
+          "U"
+          "T"
+        ];
+        withheld = [
+          "T"
+          "T"
+        ];
+        sameKindUnderANewName = true;
+        less = [
+          "T"
+          "F"
+        ];
+      };
+    };
   };
 }

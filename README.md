@@ -252,7 +252,8 @@ nix-unit --flake ./ci#tests 2>&1             # diagnostic: names each cell
   with `prior`, `registries` names only new registries (re-passing a `prior` registry is refused by
   name; in a later pass, read a referenced entity through its relation, not through a field on the
   entry). Validates all closed keys, selector ASTs (`gen-select`), guard operands/operators (`null`
-  operands evaluate to `false` for all operators; distinct non-null Nix types are refused),
+  operands evaluate to `false` for all operators; across distinct Nix types `=` is `false` and `!=`
+  is `true`, and an order operator is refused),
   `prior` invariants, and `aggregate` groups upfront before lowering to `genProgram.relationalProgram`
   and `genProgram.aggregate`. `aggregate` groups carry no kind (any registered entity `id_hash`, or
   any group name with tuples, is valid; display names of registered entities are refused). Exposes

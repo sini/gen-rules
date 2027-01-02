@@ -560,6 +560,25 @@ let
           );
           allSigs = priorSigs // factSigByKey // inputSigByKey // relSigByKey;
 
+          # A reference field of an entity in the one form (`id_hash`), container kept.
+          refFieldIds =
+            kind: k: entry:
+            let
+              refInfo = kind.refs.${k};
+              toReg = head (filter (rName: knownRegs.${rName}.kind.kind == refInfo.refKind) knownRegNames);
+              c = refContainerOf (refInfo.type or null);
+              raw = entry.${k} or null;
+              one = refIdOf "typedRelationalProgram reference field '${kind.kind}.${k}'" toReg;
+            in
+            if raw == null then
+              null
+            else if c == "list" then
+              map one raw
+            else if c == "attrs" then
+              builtins.mapAttrs (_: one) raw
+            else
+              one raw;
+
           # 3. R3: Single selector walk with kind in hand.
           validateSelector =
             ruleName: regName: regKind: parentInfo: sel:
@@ -591,7 +610,7 @@ let
                               toReg = head (filter (rName: knownRegs.${rName}.kind.kind == refInfo.refKind) knownRegNames);
                               c = refContainerOf (refInfo.type or null);
                               v = sel.a.${k};
-                              canon = x: byRegId.${toReg}.${refIdOf "typedRelationalProgram rule '${ruleName}' selector" toReg x};
+                              canon = refIdOf "typedRelationalProgram rule '${ruleName}' selector" toReg;
                             in
                             if c == "list" then
                               if isList v then
@@ -620,9 +639,20 @@ let
                       }) (attrNames sel.a)
                     );
                   in
-                  builtins.seq (all (k: builtins.seq rewrittenA.${k} true) (attrNames rewrittenA)) (
-                    sel // { a = rewrittenA; }
-                  )
+                  builtins.deepSeq
+                    (removeAttrs rewrittenA (filter (k: !(regKind.refs ? ${k})) (attrNames rewrittenA)))
+                    (
+                      builtins.seq (all (k: builtins.seq rewrittenA.${k} true) (attrNames rewrittenA)) {
+                        __sel = "and";
+                        selectors = [
+                          (sel // { a = removeAttrs rewrittenA (attrNames regKind.refs); })
+                        ]
+                        ++ map (k: {
+                          __sel = "when";
+                          fn = id: ctx: refFieldIds regKind k (ctx.data id) == rewrittenA.${k};
+                        }) (filter (k: regKind.refs ? ${k}) (attrNames rewrittenA));
+                      }
+                    )
               else if tag == "kind" || tag == "subkind" then
                 let
                   ok =
@@ -660,24 +690,25 @@ let
                   let
                     subs = map (validateSelector ruleName regName regKind parentInfo) sel.selectors;
                   in
-                  builtins.seq (length subs) (sel // { selectors = subs; })
+                  builtins.seq (all (x: builtins.seq x true) subs) (sel // { selectors = subs; })
               else if tag == "not" then
-                sel // { selector = validateSelector ruleName regName regKind parentInfo (sel.selector or null); }
+                (x: builtins.seq x (sel // { selector = x; })) (
+                  validateSelector ruleName regName regKind parentInfo (sel.selector or null)
+                )
               else if tag == "has" || tag == "within" then
                 if parentInfo == null then
                   throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.${tag}` requires `parentVar` and `parentField` on the select entry"
                 else
-                  sel // { selector = validateSelector ruleName regName regKind parentInfo (sel.selector or null); }
+                  (x: builtins.seq x (sel // { selector = x; })) (
+                    validateSelector ruleName regName regKind parentInfo (sel.selector or null)
+                  )
               else if tag == "parentMatches" then
                 if parentInfo == null then
                   throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.parentMatches` requires `parentVar` and `parentField` on the select entry"
                 else
-                  sel
-                  // {
-                    selector = validateSelector ruleName parentInfo.regName parentInfo.regKind null (
-                      sel.selector or null
-                    );
-                  }
+                  (x: builtins.seq x (sel // { selector = x; })) (
+                    validateSelector ruleName parentInfo.regName parentInfo.regKind null (sel.selector or null)
+                  )
               else if tag == "containedAs" then
                 if isString (sel.label or null) then
                   sel
@@ -1375,7 +1406,9 @@ let
                     ) _aggRec.tuples
                   else
                     throw "gen-rules.typedRelationalProgram: `aggregate.tuples` must be a list";
-                tupleGroups = prelude.genAttrs (map (t: t.group) (builtins.seq _tuplesOk _aggRec.tuples)) (_: true);
+                tupleGroups = prelude.genAttrs (map (t: t.group) (
+                  filter (t: isAttrs t && isString (t.group or null)) (builtins.seq _tuplesOk _aggRec.tuples)
+                )) (_: true);
                 _checkGroupIds = all (
                   g:
                   if isString g && (allDisplayKeys ? ${g}) && !(isKnownId g) then
