@@ -34,6 +34,7 @@ let
     inherit
       T
       aspects
+      prelude
       program
       walk
       ;

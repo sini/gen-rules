@@ -6,6 +6,7 @@
 {
   T,
   aspects,
+  prelude,
   program,
   walk,
 }:
@@ -718,7 +719,7 @@ let
               {
                 imports = [
                   {
-                    __functionArgs = builtins.functionArgs f;
+                    __functionArgs = prelude.functionArgs f;
                     # lazy and positional, as the loader's refusals are: a closure throws only when
                     # the merge forces its position, so the check adds no strictness (Section 3 (b))
                     __functor =
