@@ -496,7 +496,7 @@ let
         in
         (merge.mkMerge [
           done.value
-          (setAt at.lambdasPath regs)
+          (setAt at.lambdasPath (if at.entry == "configAt" then { ${W.mountKey} = regs; } else regs))
         ]);
 
       # What a module function returned. It is a module stated as attributes: gen-merge refuses a path or anything
@@ -616,13 +616,10 @@ let
   # loader and at the door alike (`walk.mountsOf`), so the two sites cannot disagree on where it is.
   # Inside the aspect submodule `name` is this table, never a nested aspect: it holds registration
   # records only, and refuses anything else by name.
-  lambdasMount = name: {
-    key = W.mountKey;
-    options.${name} = merge.mkOption {
-      type = records;
-      default = { };
-      description = "registered lambdas: registration identifier -> { id; fn; codomain; }";
-      apply =
+  lambdasMount =
+    name:
+    let
+      admit =
         t:
         let
           bad = builtins.filter (id: !(isAttrs t.${id} && t.${id} ? fn && t.${id} ? codomain)) (attrNames t);
@@ -639,8 +636,32 @@ let
           throw "gen-rules.lambdasMount: `${name}` holds records under ${toJSON foreign} that gen-rules' loader did not make: an aspect's registration table holds only the records the loader registers for the closures it lowers (each names its identifier), or carries with an aspect returned by reference. Write the closure at an aspect position, and the loader registers it."
         else
           t;
+    in
+    {
+      key = W.mountKey;
+      options.${name} = merge.mkOption {
+        # The names of the table are the closures that the loader met, and to know them is to search all that a module
+        # function returned, also what stands under a condition that is off. So the loader's table stands one step below
+        # the option: who opens the option to see whether an aspect stands there (gen-aspects' graph) searches nothing.
+        # A finished aspect is a definition too, and holds it so. What was written there by hand is judged at once.
+        type = merge.mkOptionType {
+          name = "registrations";
+          description = "table of registered lambdas";
+          check = isAttrs;
+          merge =
+            loc: defs:
+            let
+              isTable = d: d.value ? ${W.mountKey};
+              byHand = builtins.filter (d: !(isTable d)) defs;
+              table = map (d: if isTable d then d // { value = d.value.${W.mountKey}; } else d) defs;
+              admitted = ds: admit (merge.mergeDefs loc records ds);
+            in
+            builtins.seq (if byHand == [ ] then null else admitted byHand) { ${W.mountKey} = admitted table; };
+        };
+        default.${W.mountKey} = { };
+        description = "registered lambdas: registration identifier -> { id; fn; codomain; }";
+      };
     };
-  };
 
   getAt = p: v: foldl' (acc: k: acc.${k} or { }) v p;
 

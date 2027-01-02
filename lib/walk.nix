@@ -226,11 +226,13 @@ let
       let
         w = k (pos ++ [ "content" ]) v.content;
       in
-      w
-      // {
+      # field by field, since the content is not opened before who reads the value has asked the condition
+      {
         value = v // {
           content = w.value;
         };
+        inherit (w) found bad;
+        homes = w.homes or [ ];
       }
     else if v._type == "merge" then
       let
@@ -346,7 +348,8 @@ let
           );
         };
       nodeViewOf = a: {
-        own = a.${t};
+        # one step below the option (`lambdasMount`); where the schema lacks the mount, what stands at the name refuses itself
+        own = a.${t}.${mountKey} or a.${t};
         keys = mapAttrs (k: v: if nested k && isNode v then nodeView v else null) a;
         includes =
           let
