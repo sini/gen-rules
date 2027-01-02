@@ -161,6 +161,68 @@ in
       };
     };
 
+    # The loader asks for the list only at a key that a module may declare, and finds the option in each way to declare it.
+    test-by-each-way-to-declare-the-option =
+      let
+        declares = builtins.head (option text);
+        ways = {
+          itself = {
+            extra = [ declares ];
+          };
+          byAnImport = {
+            extra = [ { imports = [ declares ]; } ];
+          };
+          byAFunction = {
+            extra = [ ({ lib, ... }: declares) ];
+          };
+          byAFacet = {
+            gate.keySemantics = {
+              nixos.category = "class";
+              trim = {
+                category = "facet";
+                module = declares;
+              };
+            };
+          };
+        };
+        reads =
+          _: way:
+          let
+            f = m.framework (
+              way
+              // {
+                modules = [
+                  {
+                    key = "m";
+                    config.aspects.other.nixos.marker = "other";
+                  }
+                  {
+                    key = "p";
+                    config.aspects.main = B;
+                  }
+                  {
+                    key = "f";
+                    config.aspects.main = fn { tier = X; };
+                  }
+                ];
+              }
+            );
+          in
+          {
+            main = m.classMarker f.r.config.aspects.main.nixos;
+            other = otherHost f;
+            registered = builtins.length (m.registered f.r.config.lambdas);
+          };
+      in
+      {
+        expr = builtins.mapAttrs reads ways;
+        expected = builtins.mapAttrs (_: _: {
+          main = "B";
+          other = "other";
+          registered = 0;
+        }) ways;
+      };
+
     # A function there is no closure of the aspect. It is served as every wrong text is, until somebody reads it.
     test-a-function-there-is-refused-to-who-reads-it = {
       expr = builtins.mapAttrs (_: defs: {

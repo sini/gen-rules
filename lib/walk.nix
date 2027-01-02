@@ -516,7 +516,7 @@ let
     "disabledModules"
   ];
 
-  # mode = { cnf; declared; plain ? [ ]; idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
+  # mode = { cnf; declared; holdsNone ? (k: false); idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
   walk =
     mode:
     let
@@ -1089,7 +1089,6 @@ let
           addressed = mode.strict or false;
           carried = filter (k: k != "includes") aspects.structuralKeys ++ tableKeys;
           semantics = mode.cnf.keySemantics or { };
-          plain = mode.plain or [ ];
 
         in
         pos: v:
@@ -1140,7 +1139,7 @@ let
             else if semantics ? ${k} && (!addressed || category k == "class") then
               classAt (pos ++ [ k ]) c
             # An option whose declared type holds no aspect is for that type to judge, where it is read.
-            else if !addressed && elem k plain then
+            else if !addressed && mode ? holdsNone && mode.holdsNone k then
               leaf c
             else if !addressed || category k == null then
               aspectAt (pos ++ [ k ]) c

@@ -274,13 +274,21 @@ let
             }
           ];
         };
-      # The options that hold no aspect, which the graph of gen-aspects passes over too. Built once for all the walks of
-      # a loaded module, and only where an aspect has a key that is no class and no data.
+      # Whether `k` is an option that holds no aspect, which the graph of gen-aspects passes over too. The list is built
+      # once for all the walks of a loaded module, and only for a key that an aspect module may declare: one that does
+      # not say without its arguments, or imports others, may declare any.
+      holdsNone =
+        k:
+        (builtins.any (mayDeclare k) (cnf.aspectModules or [ ]) || facetModules) && builtins.elem k plain;
+      mayDeclare = k: m: !(isAttrs m) || m ? __functor || m ? imports || m ? require || m ? options.${k};
+      facetModules = builtins.any (e: isAttrs e && e ? module) (
+        builtins.attrValues (cnf.keySemantics or { })
+      );
       plain = aspects.plainOptions cnf;
       guardMode =
         k:
         {
-          inherit cnf declared plain;
+          inherit cnf declared holdsNone;
           where = whereOf k;
           idOf = idOf k;
           node =
