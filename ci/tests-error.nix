@@ -959,6 +959,33 @@ in
       expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\"]: a module function returned another function. It is applied once, to the module arguments, and must return the module itself; take every argument in one pattern";
     };
 
+    # An override round a whole configuration, which gen-merge refuses by an `includes` that nobody wrote.
+    test-an-override-round-a-whole-configuration-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            ({ config, ... }: genMerge.mkForce { nixos.marker = "B"; })
+          ]).includes
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration (`nixos`) that a module function returned; write the priority at each key: `{ <key> = mkForce …; }`";
+    };
+
+    test-a-closure-beside-the-keys-of-a-module-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            (
+              { config, ... }:
+              {
+                imports = [ { nixos = { thimble, ... }: { marker = thimble; }; } ];
+                description = "d";
+              }
+            )
+          ]).includes
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\"]: a closure over coordinates at class key `nixos`, in a result where `imports`, `require` or another key of a module stands beside settings; write it as a definition of its own, a function of the coordinates outside any module function: `{ host, ... }: { nixos = …; }`";
+    };
+
     # An override round a set that names modules, which would be lost under it.
     test-an-override-round-a-set-with-imports-is-refused-by-name = {
       expr =
@@ -973,7 +1000,7 @@ in
             )
           ]).includes
           null;
-      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `imports`, which is a key of a module and no setting; write it beside the override: `{ imports = …; config = mkForce { … }; }`";
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `imports`, which is a key of a module and no setting; write it among them without the override, and the priority at each key: `{ imports = …; <key> = mkForce …; }`";
     };
 
     test-an-override-round-a-set-with-config-is-refused-by-name = {
@@ -989,7 +1016,7 @@ in
             )
           ]).includes
           null;
-      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `config`, which is a key of a module and no setting; write what it holds among the other settings: `mkForce { … }`";
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `config`, which is a key of a module and no setting; write what it holds among the other settings, and the priority at each key";
     };
 
     # Beside a guard too, which another function returned: there gen-merge alone ends the evaluation.
@@ -1025,7 +1052,6 @@ in
       expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\"]: `require` is a null, and names a list of modules; write `require = [ … ]`";
     };
 
-    # A closure at a class key keeps no rank in a module that is brought beside settings.
     test-an-overridden-closure-brought-beside-settings-is-refused-by-name = {
       expr =
         builtins.deepSeq
@@ -1039,7 +1065,7 @@ in
             )
           ]).includes
           null;
-      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration in a module brought by `imports` or `require`, where a class key holds a closure over coordinates, which can't keep that priority; write the definition itself as a function of the coordinates, outside any module function, with the priority on each key";
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration (`nixos`), in a result where `imports`, `require` or another key of a module stands beside settings; write the priority at each key: `{ <key> = mkForce …; }`";
     };
 
     # A closure in the result of a module function a closure returned.

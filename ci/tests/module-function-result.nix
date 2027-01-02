@@ -203,7 +203,6 @@ in
           }
           // B
         );
-        forced = readings ({ imports = [ (mkForce C) ]; } // B);
         besideConfig = readings {
           imports = [ file ];
           config = B;
@@ -216,7 +215,6 @@ in
         text = both [ "B" "file" ] [ "B" "file" "p" ];
         function = both [ "B" "C" ] [ "B" "C" "p" ];
         withRequire = both [ "B" "C" "file" ] [ "B" "C" "file" "p" ];
-        forced = both [ "C" ] [ "C" ];
         besideConfig = both [ "B" "file" ] [ "B" "file" "p" ];
         alone = both [ "file" ] [ "file" "p" ];
       };
@@ -242,45 +240,78 @@ in
       };
     };
 
-    test-a-property-round-the-whole-configuration = {
-      expr = {
-        force = readings (mkForce B);
-        default = readings (mkDefault B);
-        override = readings (mkOverride 90 B);
-        ifForce = readings (mkIf true (mkForce B));
-        forceMerge = readings (
-          mkForce (mkMerge [
-            B
-            C
-          ])
-        );
-        mergeForce = readings (mkMerge [
-          (mkForce B)
-          C
-        ]);
-        configForce = readings { config = mkForce B; };
-        # controls: right before the repair too
-        ifOn = readings (mkIf true B);
-        ifOff = (readings (mkIf false (marks boom))).beside;
-        merge = readings (mkMerge [
-          B
-          C
-        ]);
-        none = readings B;
-      };
-      expected = {
-        force = both [ "B" ] [ "B" ];
-        default = both [ "B" ] [ "p" ];
-        override = both [ "B" ] [ "B" ];
-        ifForce = both [ "B" ] [ "B" ];
-        forceMerge = both [ "B" "C" ] [ "B" "C" ];
-        mergeForce = both [ "B" ] [ "B" ];
-        configForce = both [ "B" ] [ "B" ];
-        ifOn = both [ "B" ] [ "B" "p" ];
-        ifOff = all [ "p" ];
-        merge = both [ "B" "C" ] [ "B" "C" "p" ];
-        none = both [ "B" ] [ "B" "p" ];
-      };
+    # Refused as the module system refuses an override on a list that is none, and where it wins: a default that
+    # another definition's list beats is no more read than before. The remedy is the priority at each key.
+    test-an-override-round-the-whole-configuration = {
+      expr =
+        let
+          at = r: {
+            alone = through [ (returning r) ];
+            beside = through [
+              plain
+              (returning r)
+            ];
+            list = through [
+              { includes = [ (marks "i") ]; }
+              (returning r)
+            ];
+          };
+          key = rank: { nixos = rank { marks = [ "B" ]; }; };
+        in
+        {
+          force = at (mkForce B);
+          default = at (mkDefault B);
+          brought = at ({ imports = [ (mkForce C) ]; } // B);
+          required = at ({ require = [ (mkForce C) ]; } // B);
+          keyForce = at (key mkForce);
+          keyDefault = at (key mkDefault);
+          keyBrought = at ({ imports = [ (key mkForce) ]; } // C);
+        };
+      expected =
+        let
+          each = v: {
+            alone = v;
+            beside = v;
+            list = v;
+          };
+        in
+        {
+          force = each "REFUSED";
+          default = {
+            alone = "REFUSED";
+            beside = "REFUSED";
+            list = [
+              "B"
+              "i"
+            ];
+          };
+          brought = each "REFUSED";
+          required = each "REFUSED";
+          keyForce = {
+            alone = [ "B" ];
+            beside = [ "B" ];
+            list = [
+              "B"
+              "i"
+            ];
+          };
+          keyDefault = {
+            alone = [ "B" ];
+            beside = [ "p" ];
+            list = [
+              "B"
+              "i"
+            ];
+          };
+          keyBrought = {
+            alone = [ "B" ];
+            beside = [ "B" ];
+            list = [
+              "B"
+              "i"
+            ];
+          };
+        };
     };
 
     test-what-is-no-module-is-refused = {
@@ -468,15 +499,15 @@ in
           options = at (mkForce (B // { options.extra = genMerge.mkOption { }; }));
           remedyOptions = at {
             options.extra = genMerge.mkOption { default = null; };
-            config = mkForce B;
+            config.nixos = mkForce { marks = [ "B" ]; };
           };
           remedy = at {
             imports = [ C ];
-            config = mkForce B;
+            nixos = mkForce { marks = [ "B" ]; };
           };
           remedyDefault = at {
             imports = [ C ];
-            config = mkDefault B;
+            nixos = mkDefault { marks = [ "B" ]; };
           };
         };
       expected =
@@ -507,40 +538,6 @@ in
             ];
           };
         };
-    };
-
-    # OPEN, and named here as it is today: a closure under a default is ranked among the lists, so a list of another
-    # definition takes it with no word; right would be the closure and the list. A forced configuration of another
-    # class beside it is served, as the same priority written at the key is, and so gives no sign of it.
-    test-a-closure-lost-to-a-list-beside-an-overridden-configuration = {
-      expr =
-        let
-          beside =
-            first:
-            served (
-              m.framework {
-                classes.home.category = "class";
-                modules = map (d: { config.aspects.main = d; }) [
-                  first
-                  (returning (mkDefault atClass))
-                  { includes = [ (marks "i") ]; }
-                ];
-              }
-            );
-          home.marks = [ "h" ];
-        in
-        {
-          whole = beside (
-            returning (mkForce {
-              inherit home;
-            })
-          );
-          byHand = beside { home = mkForce home; };
-        };
-      expected = {
-        whole = [ "i" ];
-        byHand = [ "i" ];
-      };
     };
 
     # OPEN, and named here as it is today: the body of a context function that a module function lists is not judged
@@ -585,49 +582,6 @@ in
         {
           class = each;
           leaf = each;
-        };
-    };
-
-    # An override takes its rank to settings alone: a list of another definition stands, and one in the same
-    # configuration is ranked with it.
-    test-an-override-reaches-no-list-that-was-not-written = {
-      expr =
-        let
-          list = {
-            includes = [ (marks "i") ];
-          };
-          at = ds: r: {
-            through = through (ds ++ [ (returning r) ]);
-            without = without (ds ++ [ (returning r) ]);
-          };
-        in
-        {
-          force = at [ list ] (mkForce B);
-          default = at [ list ] (mkDefault B);
-          forceListed = at [ list ] (mkForce (B // { includes = [ C ]; }));
-          function = through [ (returning { imports = [ (returning (mkForce B)) ]; }) ];
-        };
-      expected =
-        let
-          same = v: {
-            through = v;
-            without = v;
-          };
-        in
-        {
-          force = same [
-            "B"
-            "i"
-          ];
-          default = same [
-            "B"
-            "i"
-          ];
-          forceListed = same [
-            "B"
-            "C"
-          ];
-          function = [ "B" ];
         };
     };
 
@@ -735,16 +689,6 @@ in
               { require = [ C ]; } // B
             )
           ];
-          # the shape of the class value waits on the aspect's own configuration
-          ownConfig = through [
-            (
-              { config, ... }:
-              mkDefault {
-                description = "d";
-                nixos = if config.description == "d" then { marks = [ "own" ]; } else boom;
-              }
-            )
-          ];
         };
       expected = {
         requireContent = "d";
@@ -755,16 +699,64 @@ in
           "B"
           "C"
         ];
-        ownConfig = [ "own" ];
+      };
+    };
+
+    # Beside a definition that forces the class, a closure at a class key would stand with no word. Without the keys
+    # of a module, or without settings, it is served as it was.
+    test-a-closure-at-a-class-key-beside-the-keys-of-a-module-is-refused = {
+      expr = builtins.mapAttrs (_: r: through [ (returning r) ]) {
+        imported = {
+          imports = [ atClass ];
+        }
+        // B;
+        required = {
+          require = [ atClass ];
+        };
+        nested = {
+          imports = [ (returning { imports = [ atClass ]; }) ];
+        }
+        // B;
+        own = {
+          imports = [ C ];
+        }
+        // atClass;
+        key = {
+          key = "k";
+        }
+        // atClass;
+        meta = {
+          meta.x = 1;
+        }
+        // atClass;
+        importedAlone = {
+          imports = [ atClass ];
+        };
+        besideConfig = {
+          imports = [ C ];
+          config = atClass;
+        };
+      };
+      expected = {
+        imported = "REFUSED";
+        required = "REFUSED";
+        nested = "REFUSED";
+        own = "REFUSED";
+        key = "REFUSED";
+        meta = "REFUSED";
+        importedAlone = [ "class-x" ];
+        besideConfig = [
+          "C"
+          "class-x"
+        ];
       };
     };
 
     test-a-closure-in-what-is-brought-is-registered = {
       expr = {
         required = closures ({ require = [ inList ]; } // B);
-        imported = closures ({ imports = [ atClass ]; } // B);
         file = closures ({ require = [ ./_fixtures/module-function-result/closure.nix ]; } // B);
-        function = closures ({ require = [ (returning ({ imports = [ inList ]; } // B)) ]; } // atClass);
+        function = closures ({ require = [ (returning ({ imports = [ inList ]; } // B)) ]; } // C);
       };
       expected = {
         required = {
@@ -775,18 +767,6 @@ in
           beside = [
             "B"
             "list-x"
-            "p"
-          ];
-          registered = 1;
-        };
-        imported = {
-          alone = [
-            "B"
-            "class-x"
-          ];
-          beside = [
-            "B"
-            "class-x"
             "p"
           ];
           registered = 1;
@@ -806,16 +786,16 @@ in
         function = {
           alone = [
             "B"
-            "class-x"
+            "C"
             "list-x"
           ];
           beside = [
             "B"
-            "class-x"
+            "C"
             "list-x"
             "p"
           ];
-          registered = 2;
+          registered = 1;
         };
       };
     };
@@ -824,7 +804,6 @@ in
     test-the-result-of-a-function-that-a-closure-returned = {
       expr = builtins.mapAttrs (_: fired) {
         force = mkForce B;
-        ifForce = mkIf true (mkForce B);
         require = {
           require = [ file ];
         }
@@ -837,8 +816,7 @@ in
         none = B;
       };
       expected = {
-        force = [ "B" ];
-        ifForce = [ "B" ];
+        force = "REFUSED";
         require = [
           "B"
           "file"
