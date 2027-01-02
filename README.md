@@ -182,7 +182,10 @@ abnormality defeats.
   the registration table inside gen-aspects' aspect submodule (`lambdasMount` in `cnf.aspectModules`,
   the one cnf handed to `mkAspectSchema`, `defunctionalize` and `mkApply`). The function is wrapped, and
   when gen-merge applies it, its result is lowered at the aspect it was written at and its closures
-  register in that aspect's table. The root table holds, for each aspect and each rule path a module
+  register in that aspect's table. That table stands one step below its option, so the graph, which asks whether an
+  aspect stands there, searches nothing of what the function returned: a definition under a condition that is off,
+  and the class of a nested aspect, are opened by who reads them (`ci/tests/what-is-off-is-not-opened.nix`). The
+  root table holds, for each aspect and each rule path a module
   defines, one table of the loader's records by id (a rule with a published header by its own site), and one entry per aspect collection. Its names are
   the places' sites, never the ids, so listing it reads no aspect (`registrations` lists the ids, and
   reads every one). Only the loader writes it: a record written there by hand under its identifier, or
@@ -226,6 +229,9 @@ abnormality defeats.
   the others of gen-aspects' `plainOptions`. What is written there is handed on as it stands, so a text that aborts is
   for who reads it. A function there is refused by the option's type, where the option is read and not before, beside
   `imports` in a module function's result too (`ci/tests/plain-options.nix`).
+- **It opens a class that is off at its own key.** `{ nixos = mkIf false (…); }` in what a module function returned is
+  opened for who uses the aspect, since a function there would stand in its `includes`. Put the condition round the
+  definition: `mkIf false { nixos = …; }`.
 - **It does not bound the search over other sets that hold themselves.** The smallest such program is
   `{ config, ... }: { x = let y = { again = y; }; in y; }` at an aspect position, which ends in Nix's
   `stack overflow`. The result of `lib.toDerivation` is one of them: it holds itself and has no `drvPath`.

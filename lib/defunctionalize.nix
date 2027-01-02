@@ -34,6 +34,19 @@ let
   # One table of records, merged identifier by identifier.
   records = merge.lazyAttrsOf merge.raw;
 
+  # The table of one aspect as its definitions write it, or as the option gives it (`lambdasMount`), where a finished
+  # aspect is a definition of another.
+  heldRecords = merge.mkOptionType {
+    name = "registrations";
+    description = "table of registered lambdas";
+    check = isAttrs;
+    merge =
+      loc: defs:
+      merge.mergeDefs loc records (
+        map (d: if d.value ? ${W.mountKey} then d // { value = d.value.${W.mountKey}; } else d) defs
+      );
+  };
+
   # A record under an identifier and one under a site (`walk.ruleKey`) never meet as definitions of one
   # name, so two rules at one position are told here, by names and with no header read.
   isPublished = n: builtins.substring 0 8 n == "{\"site\":";
@@ -619,26 +632,30 @@ let
   lambdasMount = name: {
     key = W.mountKey;
     options.${name} = merge.mkOption {
-      type = records;
+      type = heldRecords;
       default = { };
       description = "registered lambdas: registration identifier -> { id; fn; codomain; }";
-      apply =
-        t:
-        let
-          bad = builtins.filter (id: !(isAttrs t.${id} && t.${id} ? fn && t.${id} ? codomain)) (attrNames t);
-          # a record the loader made names the identifier it registered it under; one that does not was
-          # written by hand, and is refused wherever its table is read (ADR-0025 item 1: refused by
-          # name, never dropped). The name is a well-formedness check, not provenance: anyone can write
-          # it, so a record that names its key and differs is refused where records unite (the door,
-          # `walk.registrations`)
-          foreign = builtins.filter (id: (t.${id}.id or null) != id) (attrNames t);
-        in
-        if bad != [ ] then
-          throw "gen-rules.lambdasMount: `${name}` is gen-rules' registration table, mounted inside the aspect submodule, and it holds ${toJSON bad}, which are not registration records (`{ fn; codomain; }`): a nested aspect cannot be named `${name}`. Rename the aspect, or mount the table under another name."
-        else if foreign != [ ] then
-          throw "gen-rules.lambdasMount: `${name}` holds records under ${toJSON foreign} that gen-rules' loader did not make: an aspect's registration table holds only the records the loader registers for the closures it lowers (each names its identifier), or carries with an aspect returned by reference. Write the closure at an aspect position, and the loader registers it."
-        else
-          t;
+      # The names of the table are the closures that the loader met, and to know them is to search all that a module
+      # function returned, also what stands under a condition that is off. So the table stands one step below the
+      # option: who opens the option to see whether an aspect stands there (gen-aspects' graph) searches nothing.
+      apply = t: {
+        ${W.mountKey} =
+          let
+            bad = builtins.filter (id: !(isAttrs t.${id} && t.${id} ? fn && t.${id} ? codomain)) (attrNames t);
+            # a record the loader made names the identifier it registered it under; one that does not was
+            # written by hand, and is refused wherever its table is read (ADR-0025 item 1: refused by
+            # name, never dropped). The name is a well-formedness check, not provenance: anyone can write
+            # it, so a record that names its key and differs is refused where records unite (the door,
+            # `walk.registrations`)
+            foreign = builtins.filter (id: (t.${id}.id or null) != id) (attrNames t);
+          in
+          if bad != [ ] then
+            throw "gen-rules.lambdasMount: `${name}` is gen-rules' registration table, mounted inside the aspect submodule, and it holds ${toJSON bad}, which are not registration records (`{ fn; codomain; }`): a nested aspect cannot be named `${name}`. Rename the aspect, or mount the table under another name."
+          else if foreign != [ ] then
+            throw "gen-rules.lambdasMount: `${name}` holds records under ${toJSON foreign} that gen-rules' loader did not make: an aspect's registration table holds only the records the loader registers for the closures it lowers (each names its identifier), or carries with an aspect returned by reference. Write the closure at an aspect position, and the loader registers it."
+          else
+            t;
+      };
     };
   };
 

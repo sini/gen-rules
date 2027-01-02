@@ -305,7 +305,10 @@ in
       in
       {
         expr = {
-          table = map builtins.attrNames (builtins.attrValues out.lambdas);
+          # one step below the option
+          table = map builtins.attrNames (
+            builtins.concatMap builtins.attrValues (builtins.attrValues out.lambdas)
+          );
           forces = !(w.throws out.lambdas);
         };
         expected = {
