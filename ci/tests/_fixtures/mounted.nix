@@ -34,6 +34,8 @@ let
       modules,
       closed ? false,
       extra ? [ ],
+      # without the loader, for what the module system itself makes of a module
+      loaded ? true,
     }:
     let
       cnf0 = {
@@ -67,7 +69,12 @@ let
             config._module.args.pkgs = "PKGS";
           }
         ]
-        ++ builtins.genList (i: load i (builtins.elemAt modules i)) (builtins.length modules)
+        ++ (
+          if loaded then
+            builtins.genList (i: load i (builtins.elemAt modules i)) (builtins.length modules)
+          else
+            modules
+        )
       );
       door = R.mkApply {
         lambdas = r.config.lambdas;

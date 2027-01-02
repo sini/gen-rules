@@ -592,6 +592,96 @@ let
         else
           leaf v;
 
+      # The whole configuration of a module that defines one aspect, as `aspectAt` lowers it, but for the two
+      # properties that the module system writes on each key. An override would stand on the `includes` that
+      # `attrsAt` adds beside a class key, and none can stand on a definition that is none. So that key comes out
+      # from under it, and a function lifted there keeps its rank where it was written: it is listed unless
+      # another definition of its class key is stronger (`mode.options`, the options of the module). An order
+      # round all of it orders no list, and the module system would read its marker as settings. So each key under
+      # one is refused where it is read, and under a condition that is off none is.
+      configAt =
+        pos: v:
+        if !(isProperty v) then
+          aspectAt pos v
+        else if v._type == "order" then
+          leaf (orderedAt pos v.content)
+        else if v._type == "override" then
+          let
+            w = rankedAt v.priority (x: x) pos v;
+            added = w.homes or [ ];
+          in
+          w
+          // {
+            value =
+              if added == [ ] then
+                w.value
+              else
+                merge.mkMerge [
+                  w.value
+                  { includes = if length added == 1 then head added else merge.mkMerge added; }
+                ];
+          }
+        else
+          wrapperAt pos v configAt;
+      # `when` is every condition below the outermost override. The `includes` taken out travel as `homes`, the
+      # one field of a content that `wrapperAt` collects and an aspect has no other use for.
+      rankedAt =
+        priority: when: pos: v:
+        if isProperty v then
+          if v._type == "order" then
+            leaf (orderedAt pos v.content)
+          else
+            wrapperAt pos v (
+              rankedAt priority (if v._type == "if" then x: when (v // { content = x; }) else when)
+            )
+        else
+          let
+            w = aspectAt pos v;
+            i = w.value.includes;
+            kept = filter (e: !((mode.options.${e.writtenAtClassKey}.highestPrio or priority) < priority)) (
+              if isList i then
+                i
+              else if i ? __lift then
+                elemAt i.contents 1
+              else
+                [ ]
+            );
+          in
+          if isAttrs v && !(v ? includes) && w.value ? includes then
+            w
+            // {
+              value = removeAttrs w.value [ "includes" ];
+              homes = [
+                (
+                  if kept == [ ] then
+                    merge.mkMerge [ ]
+                  # Beside a guard the aspect's own fold takes such a function out of the list (`__lifted`), and
+                  # drops one whose class key is forced, by whatever definition: here it would be its own.
+                  else if priority < 100 && (mode.options or { }) ? __lifted then
+                    throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a closure over coordinates at class key `${(head kept).writtenAtClassKey}`, in a configuration that is forced as a whole, stands beside a guard of the same aspect, where it can't keep that priority; write the closure at an aspect position (`includes`), and force the class key beside it"
+                  else
+                    when (if isList i then kept else merge.liftedMerge false [ ] kept)
+                )
+              ];
+            }
+          else
+            w;
+      isProperty = v: isAttrs v && v ? _type && !(v ? __functor) && !(aspects.isGuardLeaf v);
+      orderedAt =
+        pos: v:
+        if isAttrs v && v ? _type then
+          if v._type == "order" then
+            orderedAt pos v.content
+          else
+            (wrapperAt pos v (p: c: leaf (orderedAt p c))).value
+        else if isAttrs v then
+          mapAttrs (
+            k: _:
+            throw "gen-rules: ${mode.where or ""} at ${builtins.toJSON pos}: a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration, `${k}` in it, and orders no list there; write it round the list it orders"
+          ) v
+        else
+          v;
+
       isKeyRef =
         v:
         isAttrs v
@@ -1030,6 +1120,7 @@ let
       inherit
         aspectAt
         collectionAt
+        configAt
         guardResultAt
         listAt
         wrapperAt

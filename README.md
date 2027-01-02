@@ -91,6 +91,13 @@ that write different `description`s, two plain sets as much as a module function
 closure, are served until `description` is read, and refused by name there; write it once, or `mkForce`
 one.
 
+What a module function returns is a module, and means the same through the loader as in the module system:
+`imports`, `require` and the other module keys stand beside settings, and `mkIf`, `mkMerge` and an override
+(`mkForce`, `mkDefault`) may stand round all of it. A closure at a class key under such an override keeps that
+priority at the class key. Four results are refused by name: `mkBefore` or `mkAfter` round a whole configuration,
+which orders no list; a function; a path or other value that is no attribute set; and a closure at a class key of
+a configuration forced as a whole, beside a guard of the same aspect (`ci/tests/module-function-result.nix`).
+
 **The door** returns `{ right = { output; scope; }; }` or a refusal value
 `{ left = { code; witness; }; }`. It never throws. These are the refusal codes:
 
@@ -176,7 +183,7 @@ abnormality defeats.
   The door holds neither the module arguments that closure is created under nor a table to register
   it in, so it is refused by name when the module system applies the function. A result holding no
   closure is served (`ci/tests/module-fn-shapes.nix`).
-- **It does not lift a class-key closure under an override or order wrapper** (`mkForce`, `mkBefore`,
+- **It does not lift a class-key closure under an override or order wrapper at that key** (`mkForce`, `mkBefore`,
   …). The lift moves the definition into `includes`, so no placement keeps the rank it was written
   with; it is refused by name. A closure under `mkIf` or `mkMerge`, at that key or at any other position
   the lowering walks, is lowered as the same closure unwrapped (`ci/tests/wrapped.nix`).

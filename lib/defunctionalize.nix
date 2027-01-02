@@ -127,18 +127,27 @@ let
   # point so that no `#` stands inside a string literal, which the purity scan's comment strip relies on.
   anonImport = builtins.fromJSON ''"\u0023imports."'';
 
-  fullFormKeys = [
-    "config"
-    "options"
-    "imports"
-    "_file"
-    "key"
-    "disabledModules"
-    "meta"
-    "freeformType"
-    "_class"
-  ];
-  isFullForm = m: builtins.any (k: m ? ${k}) fullFormKeys;
+  # How gen-merge reads a module, from the lists it publishes (`moduleSyntax`). One with `config` or `options`
+  # states its configuration there. In any other the keys of the module system are told from the settings they
+  # stand among; `_module` is a setting of the configuration, whatever form it is written in.
+  namesOf =
+    ns:
+    listToAttrs (
+      map (name: {
+        inherit name;
+        value = null;
+      }) ns
+    );
+  structuring = namesOf merge.moduleSyntax.structuring;
+  beside = removeAttrs (namesOf merge.moduleSyntax.shorthandMeta) [ "_module" ];
+  besideNames = attrNames beside;
+  # The properties a whole module may be. gen-merge refuses a value of another `_type`, by name.
+  properties = {
+    "if" = null;
+    merge = null;
+    override = null;
+    module = null;
+  };
 
   setAt =
     p: v:
@@ -210,10 +219,12 @@ let
               __functionArgs = prelude.functionArgs f;
               __functor =
                 _: args:
-                lowerModule {
+                resultAt {
+                  # the options of the aspect, where a function under a priority is ranked (`walk.configAt`)
+                  options = args.options or { };
                   base = pos;
                   # the applied result is the aspect NODE itself
-                  entry = "aspectAt";
+                  entry = "configAt";
                   # the aspect a module function was written at keeps its mount's statement
                   aspectPaths = [
                     {
@@ -338,6 +349,7 @@ let
       lowerConfig =
         at: k: c:
         let
+          modeAt = k: if at ? options then guardMode k // { inherit (at) options; } else guardMode k;
           aspectSteps = map (
             # an entry is a path, or `{ path; retainsLifts; }` (the `rulePaths` record convention): the
             # mount's statement that its type discharges the independent class role; a bare path pays nothing
@@ -359,11 +371,11 @@ let
                   pre: v:
                   (W.walk (
                     if !(e.retainsLifts or false) then
-                      guardMode k
+                      modeAt k
                     else if mount == null then
-                      guardMode k // { retainsLifts = true; }
+                      modeAt k // { retainsLifts = true; }
                     else
-                      guardMode k
+                      modeAt k
                       // {
                         retainsLifts = true;
                         moduleFn = pos: f: moduleFnAt k true pos f;
@@ -373,7 +385,7 @@ let
                     v
                 )
             else
-              descend [ ] e cfg (pre: v: (W.walk (guardMode k)).${at.entry} (at.base ++ pre ++ e) v)
+              descend [ ] e cfg (pre: v: (W.walk (modeAt k)).${at.entry} (at.base ++ pre ++ e) v)
           ) at.aspectPaths;
           step =
             acc: f:
@@ -385,7 +397,7 @@ let
               homes =
                 acc.homes
                 ++ map (h: h // { codomain = "guard"; }) (
-                  if at.entry == "aspectAt" then [ { inherit (w) found; } ] else w.homes or [ ]
+                  if at.entry == "configAt" then [ { inherit (w) found; } ] else w.homes or [ ]
                 );
             };
           stepRule =
@@ -437,7 +449,7 @@ let
           # the result of a module function registers in the one table of the aspect it is applied in; the
           # root holds a table per place
           regs =
-            if at.entry == "aspectAt" then
+            if at.entry == "configAt" then
               recordsOf done.homes
             else
               zipAttrsWith (_: recordsOf) (map (h: { ${siteOf k h.pos} = h; }) done.homes);
@@ -447,6 +459,17 @@ let
           (setAt at.lambdasPath regs)
         ]);
 
+      # What a module function returned. It is a module stated as attributes: gen-merge refuses a path or anything
+      # else there, by name, so such a value is handed on as it is. A function is refused here: gen-aspects mounts
+      # one of an aspect anew, and what that returns would be lost.
+      resultAt =
+        at: k: r:
+        if W.isCallable r then
+          throw "gen-rules.defunctionalize: ${whereOf k} at ${toJSON at.base}: a module function returned another function. It is applied once, to the module arguments, and must return the module itself; take every argument in one pattern"
+        else if isAttrs r then
+          lowerModule at k r
+        else
+          r;
       lowerModule =
         at: k: m:
         if isPath m then
@@ -460,19 +483,26 @@ let
           # so gen-merge applies it by them (precondition unit 0).
           {
             __functionArgs = (W.patternOf m).formals;
-            __functor = _: args: lowerModule at k (m args);
+            __functor = _: args: resultAt at k (m args);
           }
-        else if isAttrs m && isFullForm m then
+        else if !(isAttrs m) || m ? _type && !(properties ? ${m._type}) then
+          m
+        else if builtins.intersectAttrs structuring m == { } && builtins.intersectAttrs beside m == { } then
+          { config = lowerConfig at k m; }
+        else
           let
             k' = m.key or k;
+            structured = builtins.intersectAttrs structuring m != { };
+            # `require` is a name of the second form alone: in the first gen-merge refuses it
+            imports = if structured then m.imports or [ ] else m.require or [ ] ++ m.imports or [ ];
           in
-          m
+          (if structured then m else removeAttrs (builtins.intersectAttrs beside m) [ "require" ])
           // {
-            config = lowerConfig at k' (m.config or { });
+            config = lowerConfig at k' (if structured then m.config or { } else removeAttrs m besideNames);
             imports = genList (
               i:
               let
-                x = elemAt (m.imports or [ ]) i;
+                x = elemAt imports i;
               in
               lowerModule at (
                 if isPath x then
@@ -486,12 +516,8 @@ let
                 else
                   "${k'}${anonImport}${toString i}"
               ) x
-            ) (length (m.imports or [ ]));
-          }
-        else if isAttrs m then
-          { config = lowerConfig at k m; }
-        else
-          m;
+            ) (length imports);
+          };
     in
     if aspectPaths != [ ] && mount == null then
       throw "gen-rules.defunctionalize: `aspectPaths` is set and `cnf.aspectModules` holds no `lambdasMount`: a module function written at an aspect position would be carried unentered, and a closure in its result would reach gen-aspects unlowered (at a class key, delivered with its guard dropped). Mount gen-rules' registration table inside the aspect submodule: put `genRules.lambdasMount \"<name>\"` in `cnf.aspectModules`, and hand that one cnf to `mkAspectSchema`, `defunctionalize` and `mkApply`."

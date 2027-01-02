@@ -81,6 +81,16 @@ let
     builtins.deepSeq (builtins.attrNames p) (
       map (x: x.nixos or null) (p.includes or [ ]) ++ [ p.nixos ] ++ s1.guardsIn p
     );
+  # the definitions of one aspect, each a module of its own, and the aspect fired
+  s1Main =
+    defs:
+    (s1.framework { modules = map (d: { config.aspects.main = d; }) defs; }).r.config.aspects.main;
+  s1Fired =
+    defs:
+    let
+      f = s1.framework { modules = map (d: { config.aspects.main = d; }) defs; };
+    in
+    f.fire s1.ctx f.r.config.aspects.main;
   zmId = "{\"declared\":{\"reads\":[\"thimble\"],\"site\":\"[\\\"s1:0\\\",[\\\"aspects\\\",\\\"main\\\",\\\"includes\\\",0]]\"}}";
   # the internal pattern reader, from its unit file (`./tests/pattern.nix`)
   walk = import ../lib/walk.nix {
@@ -804,6 +814,36 @@ in
       expectedError.msg =
         "^"
         + genPrelude.escapeRegex "gen-aspects.guard: aspect `${placedInModuleFn}`: absent-coordinate: {\"name\":\"bobbin\"}";
+    };
+
+    # An order round a whole configuration, below another property: refused at the key that is read.
+    test-an-order-round-a-whole-configuration-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            ({ config, ... }: genMerge.mkIf true (genMerge.mkBefore { nixos.marker = "B"; }))
+          ]).nixos
+          null;
+      expectedError.msg = exactly "gen-rules: s1:0 at [\"aspects\",\"main\",\"content\"]: a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration, `nixos` in it, and orders no list there; write it round the list it orders";
+    };
+
+    # A module function is applied once.
+    test-a-function-that-a-module-function-returned-is-refused-by-name = {
+      expr = builtins.deepSeq (s1Main [ ({ config, ... }: { config, ... }: { }) ]).nixos null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\"]: a module function returned another function. It is applied once, to the module arguments, and must return the module itself; take every argument in one pattern";
+    };
+
+    # Beside a guard gen-aspects drops a lifted function whose class key is forced, its own definition's force
+    # among them.
+    test-a-forced-closure-at-a-class-key-beside-a-guard-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Fired [
+            ({ thimble, ... }: { nixos.marker = "g"; })
+            ({ config, ... }: genMerge.mkForce { nixos = { thimble, ... }: { marker = "f"; }; })
+          ]).includes
+          null;
+      expectedError.msg = "a closure over coordinates at class key `nixos`, in a configuration that is forced as a whole, stands beside a guard of the same aspect";
     };
 
     # A closure in the result of a module function a closure returned.
