@@ -505,6 +505,8 @@ let
             else
               "a value of type ${builtins.typeOf r}; return an attribute set"
           }"
+        else if !(r ? _type) && isPlain r then
+          { config = lowerConfig at k r; }
         else
           lowerModule at k r;
       lowerModule =
@@ -543,23 +545,19 @@ let
         then
           m
         else if isPlain m then
-          {
-            config = lowerConfig at k m;
-          }
-          // (
-            # the file of its definitions, which gen-merge names in a refusal
-            if at.entry == "configAt" && m ? _type then
-              {
-                _file = "${whereOf k} at ${toJSON at.base}${
-                  if W.overrides m then
-                    ", where an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration; write the priority at each key"
-                  else
-                    ""
-                }";
-              }
-            else
-              { }
-          )
+          if at.entry == "configAt" && m ? _type then
+            {
+              config = lowerConfig at k m;
+              # the file of its definitions, which gen-merge names in a refusal
+              _file = "${whereOf k} at ${toJSON at.base}${
+                if W.overrides m then
+                  ", where an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration; write the priority at each key"
+                else
+                  ""
+              }";
+            }
+          else
+            { config = lowerConfig at k m; }
         else
           let
             k' = m.key or k;

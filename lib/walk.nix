@@ -623,138 +623,143 @@ let
 
       # The whole configuration that a module function returned for one aspect, as `aspectAt` lowers it, but for an
       # override or an order round all of it, which the module system writes at each key.
+      # The helpers are bound where they are asked for: a walk is made for every function, and a plain result asks none.
       configAt =
         at: pos: v:
-        if !(isProperty v) then
-          if at.unread or false then broughtAt pos v else aspectAt pos v
-        else if v._type == "order" then
-          orderedAt pos v
-        else if v._type == "override" then
-          let
-            w = overriddenAt pos v;
-          in
-          w
-          // {
-            value = merge.mkMerge [
-              w.value
-              # no definition, whatever it is ranked against: to read its condition is to refuse
-              (merge.mkIf (refusedUnder at pos v) { includes = [ ]; })
-            ];
-          }
-        else
-          wrapperAt pos v (configAt at);
-
-      # Settings beside the keys of a module, or brought by them. A function lifted from a class key there would stand
-      # beside a definition that forces the class, with no word, so it is refused wherever the list is read.
-      broughtAt =
-        pos: v:
-        let
-          w = aspectAt pos v;
-          lifting = filter (k: (classAt (pos ++ [ k ]) v.${k}).lifts != [ ]) (classesOf v);
-        in
-        if
-          !(isAttrs v) || v ? __functor || v ? __bodyTerm || aspects.isGuardLeaf v || classesOf v == [ ]
-        then
-          w
-        else
-          w
-          // {
-            value = w.value // {
-              includes =
-                if lifting != [ ] then
-                  throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a closure over coordinates at class key `${head lifting}`, in a result where `imports`, `require` or another key of a module stands beside settings; write it as a definition of its own, a function of the coordinates outside any module function: `{ host, ... }: { ${head lifting} = …; }`"
-                else
-                  w.value.includes;
-            };
-          };
-      classesOf =
-        v:
-        filter (k: category k == "class") (
-          attrNames (builtins.intersectAttrs v (mode.cnf.keySemantics or { }))
-        );
-
-      # As `aspectAt`, but for an order under it. Over the empty `includes` that `attrsAt` adds beside a class key an
-      # override ranks a definition that is none, and the module system refuses it where it wins. It is left to do so:
-      # a list of another definition may beat it, and which does is not known here (`overrides` names it in its text).
-      overriddenAt =
-        pos: v:
-        if !(isProperty v) then
+        if !(isProperty v || at.unread or false) then
           aspectAt pos v
-        else if v._type == "order" then
-          orderedAt pos v
-        else
-          wrapperAt pos v overriddenAt;
-
-      # What is refused under an override even where another definition is stronger, and not where a condition is off.
-      refusedUnder =
-        at: pos: v:
-        if isProperty v then
-          if v._type == "merge" then
-            builtins.any (x: x) (
-              genList (
-                i:
-                refusedUnder at (
-                  pos
-                  ++ [
-                    "contents"
-                    i
-                  ]
-                ) (elemAt v.contents i)
-              ) (length v.contents)
-            )
-          else if v._type == "if" then
-            v.condition && refusedUnder at (pos ++ [ "content" ]) v.content
-          else
-            v._type == "override" && refusedUnder at (pos ++ [ "content" ]) v.content
-        else if !(isAttrs v) || v ? __functor || v ? __bodyTerm || aspects.isGuardLeaf v then
-          false
         else
           let
-            classes = classesOf v;
-            # the keys of a module that hold something, which as settings would be lost
-            named = filter (k: v ? ${k} && v.${k} != [ ] && v.${k} != { }) heldByModules;
-          in
-          if at.unread or false && (classes != [ ] || v ? includes) then
-            throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration (${quoted (attrNames v)}), in a result where `imports`, `require` or another key of a module stands beside settings; write the priority at each key: `{ <key> = mkForce …; }`"
-          else if named != [ ] && all (k: (classAt (pos ++ [ k ]) v.${k}).lifts == [ ]) classes then
-            throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `${head named}`, which is a key of a module and no setting; write ${
-              if head named == "config" then
-                "what it holds among the other settings, and the priority at each key"
+            # Settings beside the keys of a module, or brought by them. A function lifted from a class key there would stand
+            # beside a definition that forces the class, with no word, so it is refused wherever the list is read.
+            broughtAt =
+              pos: v:
+              let
+                w = aspectAt pos v;
+                lifting = filter (k: (classAt (pos ++ [ k ]) v.${k}).lifts != [ ]) (classesOf v);
+              in
+              if
+                !(isAttrs v) || v ? __functor || v ? __bodyTerm || aspects.isGuardLeaf v || classesOf v == [ ]
+              then
+                w
               else
-                "it among them without the override, and the priority at each key: `{ ${head named} = …; <key> = mkForce …; }`"
-            }"
-          else
-            false;
+                w
+                // {
+                  value = w.value // {
+                    includes =
+                      if lifting != [ ] then
+                        throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a closure over coordinates at class key `${head lifting}`, in a result where `imports`, `require` or another key of a module stands beside settings; write it as a definition of its own, a function of the coordinates outside any module function: `{ host, ... }: { ${head lifting} = …; }`"
+                      else
+                        w.value.includes;
+                  };
+                };
+            classesOf =
+              v:
+              filter (k: category k == "class") (
+                attrNames (builtins.intersectAttrs v (mode.cnf.keySemantics or { }))
+              );
 
-      quoted = ks: builtins.concatStringsSep ", " (map (k: "`${k}`") ks);
+            # As `aspectAt`, but for an order under it. Over the empty `includes` that `attrsAt` adds beside a class key an
+            # override ranks a definition that is none, and the module system refuses it where it wins. It is left to do so:
+            # a list of another definition may beat it, and which does is not known here (`overrides` names it in its text).
+            overriddenAt =
+              pos: v:
+              if !(isProperty v) then
+                aspectAt pos v
+              else if v._type == "order" then
+                orderedAt pos v
+              else
+                wrapperAt pos v overriddenAt;
 
-      # An order round a whole configuration orders no list, and the module system would read its marker as settings.
-      # It is refused at the keys that every reader of an aspect asks for, so a condition that is off leaves it
-      # unread, and what stands under it is not looked at before.
-      orderedAt =
-        pos: v:
-        let
-          x = v.content;
-          why =
-            if isAttrs x && !(x ? _type) && !(x ? __functor) && !(aspects.isGuardLeaf x) then
-              "a whole configuration (${quoted (attrNames x)}), and orders no list there; write it round the list it orders"
-            else
-              "a ${
-                if isAttrs x && aspects.isGuardLeaf x then
-                  "guard"
-                else if isCallable x then
-                  "function"
-                else if isAttrs x then
-                  "whole configuration"
+            # What is refused under an override even where another definition is stronger, and not where a condition is off.
+            refusedUnder =
+              at: pos: v:
+              if isProperty v then
+                if v._type == "merge" then
+                  builtins.any (x: x) (
+                    genList (
+                      i:
+                      refusedUnder at (
+                        pos
+                        ++ [
+                          "contents"
+                          i
+                        ]
+                      ) (elemAt v.contents i)
+                    ) (length v.contents)
+                  )
+                else if v._type == "if" then
+                  v.condition && refusedUnder at (pos ++ [ "content" ]) v.content
                 else
-                  builtins.typeOf x
-              } in what a module function returned, and orders no list there; write it round the list it orders";
-          refused = throw "gen-rules: ${mode.where or ""} at ${builtins.toJSON pos}: a `mkOrder`, `mkBefore` or `mkAfter` stands round ${why}";
-          semantics = mode.cnf.keySemantics or { };
-        in
-        leaf (
-          genAttrs (filter (k: category k == "class") (attrNames semantics) ++ [ "includes" ]) (_: refused)
-        );
+                  v._type == "override" && refusedUnder at (pos ++ [ "content" ]) v.content
+              else if !(isAttrs v) || v ? __functor || v ? __bodyTerm || aspects.isGuardLeaf v then
+                false
+              else
+                let
+                  classes = classesOf v;
+                  # the keys of a module that hold something, which as settings would be lost
+                  named = filter (k: v ? ${k} && v.${k} != [ ] && v.${k} != { }) heldByModules;
+                in
+                if at.unread or false && (classes != [ ] || v ? includes) then
+                  throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration (${quoted (attrNames v)}), in a result where `imports`, `require` or another key of a module stands beside settings; write the priority at each key: `{ <key> = mkForce …; }`"
+                else if named != [ ] && all (k: (classAt (pos ++ [ k ]) v.${k}).lifts == [ ]) classes then
+                  throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `${head named}`, which is a key of a module and no setting; write ${
+                    if head named == "config" then
+                      "what it holds among the other settings, and the priority at each key"
+                    else
+                      "it among them without the override, and the priority at each key: `{ ${head named} = …; <key> = mkForce …; }`"
+                  }"
+                else
+                  false;
+
+            quoted = ks: builtins.concatStringsSep ", " (map (k: "`${k}`") ks);
+
+            # An order round a whole configuration orders no list, and the module system would read its marker as settings.
+            # It is refused at the keys that every reader of an aspect asks for, so a condition that is off leaves it
+            # unread, and what stands under it is not looked at before.
+            orderedAt =
+              pos: v:
+              let
+                x = v.content;
+                why =
+                  if isAttrs x && !(x ? _type) && !(x ? __functor) && !(aspects.isGuardLeaf x) then
+                    "a whole configuration (${quoted (attrNames x)}), and orders no list there; write it round the list it orders"
+                  else
+                    "a ${
+                      if isAttrs x && aspects.isGuardLeaf x then
+                        "guard"
+                      else if isCallable x then
+                        "function"
+                      else if isAttrs x then
+                        "whole configuration"
+                      else
+                        builtins.typeOf x
+                    } in what a module function returned, and orders no list there; write it round the list it orders";
+                refused = throw "gen-rules: ${mode.where or ""} at ${builtins.toJSON pos}: a `mkOrder`, `mkBefore` or `mkAfter` stands round ${why}";
+                semantics = mode.cnf.keySemantics or { };
+              in
+              leaf (
+                genAttrs (filter (k: category k == "class") (attrNames semantics) ++ [ "includes" ]) (_: refused)
+              );
+          in
+          if !(isProperty v) then
+            broughtAt pos v
+          else if v._type == "order" then
+            orderedAt pos v
+          else if v._type == "override" then
+            let
+              w = overriddenAt pos v;
+            in
+            w
+            // {
+              value = merge.mkMerge [
+                w.value
+                # no definition, whatever it is ranked against: to read its condition is to refuse
+                (merge.mkIf (refusedUnder at pos v) { includes = [ ]; })
+              ];
+            }
+          else
+            wrapperAt pos v (configAt at);
 
       isKeyRef =
         v:
