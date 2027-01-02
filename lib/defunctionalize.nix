@@ -141,7 +141,7 @@ let
   structuring = namesOf merge.moduleSyntax.structuring;
   beside = removeAttrs (namesOf merge.moduleSyntax.shorthandMeta) [ "_module" ];
   besideNames = attrNames beside;
-  moduleKeys = structuring // beside;
+  moduleKeys = structuring // beside // { meta = null; };
   # settings and nothing else
   isPlain = m: builtins.intersectAttrs moduleKeys m == { };
   # The properties a whole module may be. gen-merge refuses a value of another `_type`, by name; an order round
@@ -175,13 +175,14 @@ let
     else
       let
         config = removeAttrs m besideNames;
+        meta = removeAttrs (builtins.intersectAttrs beside m) [ "require" ];
       in
       {
         inherit config;
-        meta = removeAttrs (builtins.intersectAttrs beside m) [ "require" ];
+        inherit meta;
         imports = namedBy where m "require" ++ namedBy where m "imports";
-        # modules beside settings, or by `require`
-        joined = m ? require || removeAttrs config [ "meta" ] != { };
+        # keys of a module, but for `require`, beside settings
+        joined = removeAttrs config [ "meta" ] != { } && (config ? meta || meta != { });
       };
 
   setAt =
@@ -504,48 +505,8 @@ let
             else
               "a value of type ${builtins.typeOf r}; return an attribute set"
           }"
-        else if !(r ? _type) && isPlain r then
-          { config = lowerConfig at k r; }
         else
-          let
-            all = closuresIn at k { } r;
-            # whether a closure stands at a class key in this result, or may in a function that it imports
-            known = at.beside or false || all.holds;
-          in
-          lowerModule (
-            at
-            // {
-              holds = known || all.functions > 0;
-              # for such a function, which is one of them
-              beside = known || all.functions > 1;
-            }
-          ) k r;
-      # `functions` counts what can't be told before it is applied. A file that is met again on its own way in is
-      # one module, as in the module system.
-      closuresIn =
-        at: k: met: m:
-        if isPath m then
-          if met ? ${toString m} then
-            {
-              holds = false;
-              functions = 0;
-            }
-          else
-            closuresIn at k (met // { ${toString m} = null; }) (import m)
-        else if W.isCallable m || !(isAttrs m) then
-          {
-            holds = false;
-            functions = 1;
-          }
-        else
-          let
-            parts = partsOf "${whereOf k} at ${toJSON at.base}" m;
-            brought = map (closuresIn at k met) parts.imports;
-          in
-          {
-            holds = (W.walk (guardMode k)).holdsClosure parts.config || builtins.any (b: b.holds) brought;
-            functions = foldl' (n: b: n + b.functions) 0 brought;
-          };
+          lowerModule at k r;
       lowerModule =
         at: k: m:
         if isPath m then
@@ -587,12 +548,14 @@ let
           let
             k' = m.key or k;
             parts = partsOf "${whereOf k} at ${toJSON at.base}" m;
-            # what an override ranks there is refused where it holds a closure (`configAt`)
-            below = if at ? holds && parts.joined then at // { unread = true; } else at;
+            # what only this form serves: a closure at a class key, or an override round all of it, would be ranked
+            # there against other definitions than its own, with no word, and is refused (`configAt`)
+            own = if parts.joined then at // { unread = true; } else at;
+            below = if parts.joined || m ? require then at // { unread = true; } else at;
           in
           parts.meta
           // {
-            config = lowerConfig at k' parts.config;
+            config = lowerConfig own k' parts.config;
             imports = genList (
               i:
               let

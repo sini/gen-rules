@@ -92,24 +92,22 @@ closure, are served until `description` is read, and refused by name there; writ
 one.
 
 What a module function returns is a module: `imports`, `require` and the other module keys stand beside
-settings, and `mkIf`, `mkMerge` and an override (`mkForce`, `mkDefault`) may stand round all of it. These
-results are refused by name (`ci/tests/module-function-result.nix`):
+settings, and `mkIf` and `mkMerge` may stand round all of it. These results are refused by name
+(`ci/tests/module-function-result.nix`):
 
+- An override (`mkForce`, `mkDefault`, `mkOverride`) round a whole configuration, where it wins. Write the
+  priority at each key. So is one round a set with `imports`, `require`, `options`, `disabledModules` or `config`.
 - `mkBefore`, `mkAfter` or `mkOrder` round a whole configuration, or round a guard, a function or another
   value, which orders no list.
+- A closure at a class key, in a result where a key of a module stands beside settings or that `require`
+  brings. Write it as a definition of its own, `{ host, ... }: { nixos = …; }`.
 - A function, a path, or another value that is no attribute set. For a file, return
   `{ imports = [ ./file.nix ]; }`. The path is a change: before, the loader imported such a file, which
   neither gen-merge alone nor nixpkgs does.
-- An override round a set with `imports`, `require`, `options`, `disabledModules` or `config`. Write them beside
-  it: `{ imports = [ … ]; config = mkForce { … }; }`.
 - A `require` or an `imports` that is no list.
 
-Open: where such a result holds a closure at a class key, in a module that it imports too, an override round
-a whole configuration ranks the closure among the lists of `includes` and not at its class key, so it may be
-refused, or stand or fall beside the wrong definition without a word; where the result imports a module
-function beside the override, it is refused as if that function held one. An override round a whole
-configuration without a closure is served whatever another definition of the aspect says, and so gives no sign of
-a closure that another one loses.
+Open: a closure at a class key of such a result, under an override round all of it, is ranked among the lists
+of `includes` and not at its class key, so it may be refused, or stand or fall without a word.
 
 **The door** returns `{ right = { output; scope; }; }` or a refusal value
 `{ left = { code; witness; }; }`. It never throws. These are the refusal codes:
