@@ -91,6 +91,23 @@ that write different `description`s, two plain sets as much as a module function
 closure, are served until `description` is read, and refused by name there; write it once, or `mkForce`
 one.
 
+What a module function returns is a module: `imports`, `require` and the other module keys stand beside
+settings, and `mkIf`, `mkMerge` and an override (`mkForce`, `mkDefault`) may stand round all of it. These
+results are refused by name (`ci/tests/module-function-result.nix`):
+
+- `mkBefore`, `mkAfter` or `mkOrder` round a whole configuration, or round a guard, a function or another
+  value, which orders no list.
+- A function, a path, or another value that is no attribute set. For a file, return
+  `{ imports = [ ./file.nix ]; }`. The path is a change: before, the loader imported such a file, which
+  neither gen-merge alone nor nixpkgs does.
+- An override round a set with `imports` or `require`. Write them beside it:
+  `{ imports = [ … ]; config = mkForce { … }; }`.
+
+Open: where such a result holds a closure at a class key, in a module that it imports too, an override round
+a whole configuration ranks the closure among the lists of `includes` and not at its class key, so it may be
+refused, or stand or fall beside the wrong definition without a word; where the result imports a module
+function beside the override, it is refused as if that function held one.
+
 **The door** returns `{ right = { output; scope; }; }` or a refusal value
 `{ left = { code; witness; }; }`. It never throws. These are the refusal codes:
 
@@ -176,9 +193,10 @@ abnormality defeats.
   The door holds neither the module arguments that closure is created under nor a table to register
   it in, so it is refused by name when the module system applies the function. A result holding no
   closure is served (`ci/tests/module-fn-shapes.nix`).
-- **It does not lift a class-key closure under an override or order wrapper** (`mkForce`, `mkBefore`,
-  …). The lift moves the definition into `includes`, so no placement keeps the rank it was written
-  with; it is refused by name. A closure under `mkIf` or `mkMerge`, at that key or at any other position
+- **It does not lift a class-key closure under an override or order wrapper at that key** (`mkForce`,
+  `mkBefore`, …). The lift moves the definition into `includes`, so no placement keeps the rank it was written
+  with; it is refused by name. For a priority, write the definition itself as a function of the coordinates,
+  outside any module function: `{ host, ... }: { nixos = mkDefault { … }; }`. A closure under `mkIf` or `mkMerge`, at that key or at any other position
   the lowering walks, is lowered as the same closure unwrapped (`ci/tests/wrapped.nix`).
 - **It does not read a defaulted formal as a coordinate unless a declared set names it.** Under
   `declared = null` a class-key `{ config, foo ? "d", ... }:` is a class module, and the target's

@@ -81,6 +81,16 @@ let
     builtins.deepSeq (builtins.attrNames p) (
       map (x: x.nixos or null) (p.includes or [ ]) ++ [ p.nixos ] ++ s1.guardsIn p
     );
+  # the definitions of one aspect, each a module of its own, and the aspect fired
+  s1Main =
+    defs:
+    (s1.framework { modules = map (d: { config.aspects.main = d; }) defs; }).r.config.aspects.main;
+  s1Fired =
+    defs:
+    let
+      f = s1.framework { modules = map (d: { config.aspects.main = d; }) defs; };
+    in
+    f.fire s1.ctx f.r.config.aspects.main;
   zmId = "{\"declared\":{\"reads\":[\"thimble\"],\"site\":\"[\\\"s1:0\\\",[\\\"aspects\\\",\\\"main\\\",\\\"includes\\\",0]]\"}}";
   # the internal pattern reader, from its unit file (`./tests/pattern.nix`)
   walk = import ../lib/walk.nix {
@@ -806,6 +816,113 @@ in
         + genPrelude.escapeRegex "gen-aspects.guard: aspect `${placedInModuleFn}`: absent-coordinate: {\"name\":\"bobbin\"}";
     };
 
+    # An order round a whole configuration, below another property: refused at the key that is read.
+    test-an-order-round-a-whole-configuration-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            ({ config, ... }: genMerge.mkIf true (genMerge.mkBefore { nixos.marker = "B"; }))
+          ]).nixos
+          null;
+      expectedError.msg = exactly "gen-rules: s1:0 at [\"aspects\",\"main\",\"content\"]: a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration (`nixos`), and orders no list there; write it round the list it orders";
+    };
+
+    # The same round the whole result, which gen-merge alone would refuse by its `_type`.
+    test-an-order-round-a-whole-result-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            ({ config, ... }: genMerge.mkBefore { nixos.marker = "B"; })
+          ]).nixos
+          null;
+      expectedError.msg = exactly "gen-rules: s1:0 at [\"aspects\",\"main\"]: a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration (`nixos`), and orders no list there; write it round the list it orders";
+    };
+
+    # Beside a guard too, where the text was gen-merge's, of an `includes` that nobody wrote.
+    test-an-order-round-a-whole-result-beside-a-guard-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Fired [
+            ({ thimble, ... }: { nixos.marker = "g"; })
+            ({ config, ... }: genMerge.mkBefore { nixos.marker = "B"; })
+          ]).nixos
+          null;
+      expectedError.msg = "a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration \\(`nixos`\\), and orders no list there";
+    };
+
+    # A path, by its file, its aspect and itself; the remedy serves (`tests/module-function-result.nix`).
+    test-a-path-that-a-module-function-returned-is-refused-by-name = {
+      expr = builtins.deepSeq ((s1.framework {
+        modules = [ ./tests/_fixtures/module-function-result/returns-a-path.nix ];
+      }).r.config.aspects.main.nixos
+      ) null;
+      expectedError.msg = "^gen-rules\\.defunctionalize: .*/module-function-result/returns-a-path\\.nix at \\[\"aspects\",\"main\"\\]: a module function returned the path .*/module-function-result/file\\.nix, which is no module there; return `\\{ imports = \\[ <the path> \\]; \\}`$";
+    };
+
+    # The same beside a guard, where gen-aspects would import the file as it stands.
+    test-a-path-beside-a-guard-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Fired [
+            (genAspects.guard (genAlgebra.term genIdentity.hashIdentity).term.always { nixos.marker = "g"; })
+            ({ config, ... }: ./tests/_fixtures/module-function-result/file.nix)
+          ]).nixos
+          null;
+      expectedError.msg = "a module function returned the path .*/module-function-result/file\\.nix, which is no module there";
+    };
+
+    # A context function can't be told before an entity is known, so an order has nothing of it to order.
+    test-an-order-round-a-closure-beside-a-guard-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Fired [
+            (genAspects.guard (genAlgebra.term genIdentity.hashIdentity).term.always { nixos.marker = "g"; })
+            ({ config, ... }: genMerge.mkBefore ({ thimble, ... }: { nixos.marker = thimble; }))
+          ]).nixos
+          null;
+      expectedError.msg = "a `mkOrder`, `mkBefore` or `mkAfter` stands round a function in what a module function returned, and orders no list there";
+    };
+
+    # A module function is applied once.
+    test-a-function-that-a-module-function-returned-is-refused-by-name = {
+      expr = builtins.deepSeq (s1Main [ ({ config, ... }: { config, ... }: { }) ]).nixos null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\"]: a module function returned another function. It is applied once, to the module arguments, and must return the module itself; take every argument in one pattern";
+    };
+
+    # An override round a set that names modules, which would be lost under it.
+    test-an-override-round-a-set-with-imports-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            (
+              { config, ... }:
+              genMerge.mkForce {
+                imports = [ ./tests/_fixtures/module-function-result/file.nix ];
+                nixos.marker = "B";
+              }
+            )
+          ]).includes
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `imports`, which is a key of a module and no setting; write it beside the override: `{ imports = [ … ]; config = mkForce { … }; }`";
+    };
+
+    # A closure at a class key keeps no rank in a module that is brought beside settings.
+    test-an-overridden-closure-brought-beside-settings-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            (
+              { config, ... }:
+              {
+                imports = [ (genMerge.mkDefault { nixos = { thimble, ... }: { marker = thimble; }; }) ];
+                description = "d";
+              }
+            )
+          ]).includes
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\",\"content\"]: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration in a module brought by `imports` or `require`, where a class key holds a closure over coordinates, which can't keep that priority; write the definition itself as a function of the coordinates, outside any module function, with the priority on each key";
+    };
+
     # A closure in the result of a module function a closure returned.
     test-a-closure-in-a-module-function-output-is-refused-by-name = {
       expr = builtins.deepSeq (s1Down (
@@ -1002,7 +1119,7 @@ in
                 modules = [ { aspects.main.nixos = c.wrap ({ bobbin, pkgs, ... }: { }); } ];
               }).r.config.aspects.main.nixos
               null;
-          expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"nixos\"]: a closure over coordinates at a class key under a property wrapper of `_type = \"${c.type}\"` (`mkOverride`/`mkForce`/`mkDefault`, or `mkOrder`/`mkBefore`/`mkAfter`): the lift moves the definition into `includes`, where that property would rank it against other definitions than the ones it was written beside; write the closure at an aspect position (`includes`), with the property on the definition it ranks there";
+          expectedError.msg = exactly "gen-rules.defunctionalize: s1:0 at [\"aspects\",\"main\",\"nixos\"]: a closure over coordinates at a class key under a property wrapper of `_type = \"${c.type}\"` (`mkOverride`/`mkForce`/`mkDefault`, or `mkOrder`/`mkBefore`/`mkAfter`): the lift moves the definition into `includes`, where that property would rank it against other definitions than the ones it was written beside; ${c.remedy}";
         };
       })
       [
@@ -1010,11 +1127,13 @@ in
           ctor = "mkForce";
           type = "override";
           wrap = w.merge.mkForce;
+          remedy = "write the definition itself as a function of the coordinates, outside any module function: `{ host, ... }: { nixos = mkDefault { … }; }`, with the priority on each key";
         }
         {
           ctor = "mkBefore";
           type = "order";
           wrap = w.merge.mkBefore;
+          remedy = "write the closure at an aspect position (`includes`), with the property on the definition it ranks there";
         }
       ]
   )

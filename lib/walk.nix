@@ -482,6 +482,10 @@ let
       filter (m: isAttrs m && (m.key or null) == mountKey) (cnf.aspectModules or [ ])
     );
 
+  # Outside the walk, which is made for every definition: it asks nothing of its mode.
+  isProperty =
+    v: isAttrs v && v ? _type && !(v ? __functor) && !(v ? __bodyTerm) && !(aspects.isGuardLeaf v);
+
   # mode = { cnf; declared; idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
   walk =
     mode:
@@ -591,6 +595,128 @@ let
           attrsAt pos v
         else
           leaf v;
+
+      # The whole configuration that a module function returned for one aspect, as `aspectAt` lowers it, but for an
+      # override or an order round all of it, which the module system writes at each key.
+      #
+      # An override would stand on the empty `includes` that `attrsAt` adds beside a class key, and no override can
+      # stand on a definition that is none. So it is written round each set of settings in it, and that key apart
+      # from them, where it is one. Where a class of the result holds a closure (`at.holds`) it always is: the
+      # override stands on the function lifted into it, which is ranked at `includes`, not at its class.
+      configAt =
+        at: pos: v:
+        if !(isProperty v) then
+          aspectAt pos v
+        else if v._type == "order" then
+          orderedAt pos v
+        else if v._type == "override" then
+          overriddenAt {
+            inherit at;
+            holds = at.holds or (holdsClosure v);
+            under = x: x;
+            on = true;
+          } pos v
+        else
+          wrapperAt pos v (configAt at);
+
+      # `under` is every property met on the way to this set, outermost first, and `on` whether the conditions in it
+      # hold: what is refused is refused whatever it is ranked against, and not where a condition is off.
+      overriddenAt =
+        o: pos: v:
+        if isProperty v then
+          if v._type == "if" || v._type == "override" then
+            overriddenAt (
+              o
+              // {
+                under = x: o.under (v // { content = x; });
+                on = o.on && (v._type != "if" || v.condition);
+              }
+            ) (pos ++ [ "content" ]) v.content
+          else if v._type == "order" then
+            let
+              w = orderedAt pos v;
+            in
+            w // { value = merge.mkIf o.on w.value; }
+          else if v._type == "merge" then
+            wrapperAt pos v (overriddenAt o)
+          else
+            leaf (o.under v)
+        else
+          let
+            w = aspectAt pos v;
+            named = k: v.${k} or [ ] != [ ];
+            brings = isAttrs v && (v ? imports || v ? require);
+            # Whether this set defines a list. It is the condition of that key, which is there either way: what an
+            # aspect writes is known without any class.
+            defines =
+              if o.holds then
+                if o.at.unread or false then
+                  throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration in a module brought by `imports` or `require`, where a class key holds a closure over coordinates, which can't keep that priority; write the definition itself as a function of the coordinates, outside any module function, with the priority on each key"
+                else
+                  w.value ? includes
+              else if brings && o.on && (named "imports" || named "require") then
+                throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `${
+                  if named "imports" then "imports" else "require"
+                }`, which is a key of a module and no setting; write it beside the override: `{ imports = [ … ]; config = mkForce { … }; }`"
+              else
+                v ? includes;
+          in
+          if brings || isAttrs w.value && w.value ? includes && !(isAttrs v && v ? includes) then
+            w
+            // {
+              value = merge.mkMerge [
+                (o.under (removeAttrs w.value [ "includes" ]))
+                (merge.mkIf defines (o.under { includes = w.value.includes or [ ]; }))
+              ];
+            }
+          else
+            w // { value = o.under w.value; };
+
+      # Whether a closure stands at a class key of a configuration, at any depth of its properties, under a
+      # condition that is off too: what is served does not turn on one. A nested aspect is a configuration of its own.
+      holdsClosure =
+        v:
+        if isProperty v then
+          if v._type == "merge" then
+            builtins.any holdsClosure v.contents
+          else
+            v ? content && holdsClosure v.content
+        else
+          isAttrs v
+          && !(v ? __functor || v ? __bodyTerm || aspects.isGuardLeaf v)
+          && builtins.any (k: category k == "class" && (classAt [ k ] v.${k}).lifts != [ ]) (
+            attrNames (builtins.intersectAttrs v (mode.cnf.keySemantics or { }))
+          );
+
+      # An order round a whole configuration orders no list, and the module system would read its marker as settings.
+      # It is refused at the keys that every reader of an aspect asks for, so a condition that is off leaves it
+      # unread, and what stands under it is not looked at before.
+      orderedAt =
+        pos: v:
+        let
+          x = v.content;
+          why =
+            if isAttrs x && !(x ? _type) && !(x ? __functor) && !(aspects.isGuardLeaf x) then
+              "a whole configuration (${
+                builtins.concatStringsSep ", " (map (k: "`${k}`") (attrNames x))
+              }), and orders no list there; write it round the list it orders"
+            else
+              "a ${
+                if isAttrs x && aspects.isGuardLeaf x then
+                  "guard"
+                else if isCallable x then
+                  "function"
+                else if isAttrs x then
+                  "whole configuration"
+                else
+                  builtins.typeOf x
+              } in what a module function returned, and orders no list there; write it round the list it orders";
+          refused = throw "gen-rules: ${mode.where or ""} at ${builtins.toJSON pos}: a `mkOrder`, `mkBefore` or `mkAfter` stands round ${why}";
+          semantics = mode.cnf.keySemantics or { };
+        in
+        leaf (
+          genAttrs (filter (k: category k == "class") (attrNames semantics) ++ [ "includes" ]) (_: refused)
+        );
 
       isKeyRef =
         v:
@@ -779,7 +905,12 @@ let
                 if mode.strict or false then
                   v
                 else
-                  throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: ${why}; write the closure at an aspect position (`includes`), with the property on the definition it ranks there";
+                  throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: ${why}; ${
+                    if v._type == "override" then
+                      "write the definition itself as a function of the coordinates, outside any module function: `{ host, ... }: { nixos = mkDefault { … }; }`, with the priority on each key"
+                    else
+                      "write the closure at an aspect position (`includes`), with the property on the definition it ranks there"
+                  }";
               lifts = [ ];
               found = [ ];
               bad = [ { inherit pos why; } ];
@@ -1030,7 +1161,9 @@ let
       inherit
         aspectAt
         collectionAt
+        configAt
         guardResultAt
+        holdsClosure
         listAt
         wrapperAt
         ;
