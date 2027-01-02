@@ -595,73 +595,170 @@ let
       # The whole configuration of a module that defines one aspect, as `aspectAt` lowers it, but for the two
       # properties that the module system writes on each key. An override would stand on the `includes` that
       # `attrsAt` adds beside a class key, and none can stand on a definition that is none. So that key comes out
-      # from under it, and a function lifted there keeps its rank where it was written: it is listed unless
+      # from under it, and a function lifted there keeps its rank where it was written: its node says nothing where
       # another definition of its class key is stronger (`mode.options`, the options of the module). An order
       # round all of it orders no list, and the module system would read its marker as settings. So each key under
       # one is refused where it is read, and under a condition that is off none is. A guard under one keeps it
       # (`order`): gen-aspects orders what the guard says at each key.
-      configAt =
-        pos: v:
+      configAt = configIn true;
+      # `alone`: nothing but a condition stands round it
+      configIn =
+        alone: pos: v:
         if !(isProperty v) then
           aspectAt pos v
         else if v._type == "order" then
           leaf (orderedAt (x: v // { content = x; }) pos v.content)
         else if v._type == "override" then
           let
-            w = rankedAt v.priority (x: x) pos v;
+            w = rankedAt {
+              inherit (v) priority;
+              inherit alone;
+              when = x: x;
+            } (pos ++ [ "content" ]) v.content;
             added = w.homes or [ ];
           in
           w
           // {
             value =
               if added == [ ] then
-                w.value
+                v // { content = w.value; }
               else
                 merge.mkMerge [
-                  w.value
+                  (v // { content = w.value; })
                   { includes = if length added == 1 then head added else merge.mkMerge added; }
                 ];
           }
         else
-          wrapperAt pos v configAt;
-      # `when` is every condition below the outermost override. The `includes` taken out travel as `homes`, the
+          wrapperAt pos v (configIn (alone && v._type == "if"));
+      # `priority` is the one of the outermost override, and `when` every condition below it. The `includes` taken out travel as `homes`, the
       # one field of a content that `wrapperAt` collects and an aspect has no other use for.
       rankedAt =
-        priority: when: pos: v:
+        under@{
+          priority,
+          alone,
+          when,
+        }:
+        pos: v:
         if isProperty v then
           if v._type == "order" then
             leaf (orderedAt (x: v // { content = x; }) pos v.content)
           else
             wrapperAt pos v (
-              rankedAt priority (if v._type == "if" then x: when (v // { content = x; }) else when)
+              rankedAt (
+                under
+                // {
+                  alone = false;
+                  when = if v._type == "if" then x: when (v // { content = x; }) else when;
+                }
+              )
             )
         else
           let
             w = aspectAt pos v;
             i = w.value.includes;
-            kept = filter (e: !((mode.options.${e.writtenAtClassKey}.highestPrio or priority) < priority)) (
+            # the list that was written, and the functions lifted beside it, in each form that `attrsAt` joins them in
+            n = if v ? includes then length v.includes else 0;
+            parted =
               if isList i then
-                i
-              else if i ? __lift then
-                elemAt i.contents 1
+                {
+                  own = genList (elemAt i) n;
+                  lifted = genList (j: elemAt i (n + j)) (length i - n);
+                }
+              else if
+                i ? __lift || i._type or null == "merge" && length i.contents == 2 && isTail (elemAt i.contents 1)
+              then
+                {
+                  own = head i.contents;
+                  lifted = elemAt i.contents 1;
+                }
               else
-                [ ]
+                {
+                  own = i;
+                  lifted = [ ];
+                };
+            isTail = xs: isList xs && xs != [ ] && all (e: isAttrs e && e ? writtenAtClassKey) xs;
+            classes = filter (k: category k == "class") (
+              attrNames (builtins.intersectAttrs v (mode.cnf.keySemantics or { }))
             );
+            outranked = k: (mode.options.${k}.highestPrio or priority) < priority;
+            # Beside a guard the aspect is folded again with what the guard says, and its function is told by this option.
+            guarded = (mode.options or { }) ? __lifted;
+            # A fold sees its own guards, and none of an entity below, so what it can't rank is refused by name: by a list of
+            # the same priority, which wins where no other definition writes one, and is unread where one does. Of a
+            # definition among others in an `mkMerge` the fold drops the function with its list, so there its node refuses.
+            ranks = alone && priority >= 100;
+            unranked =
+              k:
+              throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a closure over coordinates at class key `${k}`, in a configuration that carries a priority as a whole, stands beside a guard of the same aspect, where it can't keep that priority; write the closure at an aspect position (`includes`), and the priority at the class key beside it";
+            # A lifted function that is outranked says nothing at its key, as under a written `mkIf`: the list is read
+            # without any class key. Registered is the one of the aspect as declared, which does not see what a guard
+            # says; the node of the fold does, and its condition stays one of names, as gen-aspects reads that of a class.
+            found = map (
+              x:
+              let
+                k = elemAt x.pos (length pos);
+              in
+              if length x.pos > length pos && elem k classes then
+                x
+                // {
+                  fn = {
+                    inherit (x.fn) __functionArgs;
+                    __functor = _: ctx: { ${k} = merge.mkIf (!(outranked k)) (x.fn ctx).${k}; };
+                  };
+                }
+              else
+                x
+            ) w.found;
+            ranked = map (
+              e:
+              e
+              // {
+                writtenAlone = true;
+                body =
+                  if !guarded then
+                    e.body
+                  else if outranked e.writtenAtClassKey then
+                    { ${e.writtenAtClassKey} = { }; }
+                  else if ranks then
+                    e.body
+                  else
+                    unranked e.writtenAtClassKey;
+              }
+            ) parted.lifted;
+            # The fold drops one whose class key is forced, by whatever definition: here it would be its own. What is
+            # left at the key says so where it wins.
+            leftAt =
+              k:
+              if priority < 100 && (classAt (pos ++ [ k ]) v.${k}).lifts != [ ] && guarded then
+                unranked k
+              else
+                w.value.${k};
           in
-          if isAttrs v && !(v ? includes) && w.value ? includes then
+          if isAttrs v && w.value ? includes && classes != [ ] then
             w
             // {
-              value = removeAttrs w.value [ "includes" ];
+              inherit found;
+              value =
+                (if v ? includes then w.value // { includes = parted.own; } else removeAttrs w.value [ "includes" ])
+                // genAttrs classes leftAt;
               homes = [
                 (
-                  if kept == [ ] then
+                  if parted.lifted == [ ] then
                     merge.mkMerge [ ]
-                  # Beside a guard the aspect's own fold takes such a function out of the list (`__lifted`), and
-                  # drops one whose class key is forced, by whatever definition: here it would be its own.
-                  else if priority < 100 && (mode.options or { }) ? __lifted then
-                    throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a closure over coordinates at class key `${(head kept).writtenAtClassKey}`, in a configuration that is forced as a whole, stands beside a guard of the same aspect, where it can't keep that priority; write the closure at an aspect position (`includes`), and force the class key beside it"
                   else
-                    when (if isList i then kept else merge.liftedMerge false [ ] kept)
+                    when (
+                      if ranks && !(v ? includes) && guarded then
+                        merge.mkMerge [
+                          ranked
+                          (merge.mkOverride priority [
+                            (aspects.guard tm.always (unranked (head ranked).writtenAtClassKey))
+                          ])
+                        ]
+                      else if isList i && !(v ? includes) then
+                        ranked
+                      else
+                        merge.liftedMerge false [ ] ranked
+                    )
                 )
               ];
             }
@@ -683,7 +780,9 @@ let
             throw "gen-rules: ${mode.where or ""} at ${builtins.toJSON pos}: a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration, `${k}` in it, and orders no list there; write it round the list it orders"
           ) v
         else
-          v;
+          throw "gen-rules: ${mode.where or ""} at ${builtins.toJSON pos}: a `mkOrder`, `mkBefore` or `mkAfter` stands round a ${
+            if isFunction v then "function" else builtins.typeOf v
+          } in what a module function returned, and orders no list there; write it round the list it orders";
 
       isKeyRef =
         v:

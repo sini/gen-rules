@@ -58,12 +58,26 @@ let
         config.aspects.main = d;
       }) defs;
     };
-  # the class content of an aspect and of what its list holds once fired
-  served =
-    f:
+  # The class content of an aspect and of what its list holds once fired. What a node fires to is a definition, and
+  # is read as one, through the type of an aspect: a class value under a condition is no module as it stands.
+  served = servedAt m.ctx;
+  servedAt =
+    context: f:
     let
-      fire = e: if m.isGuard e then f.fire m.ctx e else e;
-      parts = a: [ (a.nixos or { }) ] ++ builtins.concatMap (e: parts (fire e)) (a.includes or [ ]);
+      fire =
+        e:
+        if m.isGuard e then
+          (frameworkOf false [
+            (f.fire context e)
+            # a class that is off says nothing, and has to be there to be read
+            { nixos = mkOverride 1499 { }; }
+          ]).r.config.aspects.main
+        else
+          e;
+      parts =
+        a:
+        [ (genAspects.classModuleAt "a cell" (a.nixos or { })) ]
+        ++ builtins.concatMap (e: parts (fire e)) (a.includes or [ ]);
     in
     orRefused (sorted (marksOf (parts (fire f.r.config.aspects.main))));
   through = defs: served (frameworkOf true defs);
@@ -115,6 +129,9 @@ let
     beside = all beside;
   };
   refused = both "REFUSED" "REFUSED";
+
+  inherit ((genAlgebra.term genIdentity.hashIdentity).term) always;
+  guardOf = name: genAspects.guard always (marks name);
 
   # what a closure returned, a module function among it, applied as a definition of an aspect
   fired =
@@ -373,7 +390,8 @@ in
     };
 
     # A guard under an order keeps it, since gen-aspects orders what a guard says at each key; a plain
-    # set beside that guard is refused where it is read.
+    # set beside that guard is refused where it is read. A guard of what was right before this lowering, which
+    # had no `configAt`: it is no witness of a fault that the lowering repairs.
     test-an-order-round-a-guard-is-handed-on = {
       expr =
         let
@@ -401,6 +419,120 @@ in
         plain = "REFUSED";
       };
     };
+
+    # A class may ask for the aspect's own list, so reading the list may ask no class.
+    test-reading-the-list-asks-no-class-key = {
+      expr =
+        let
+          asking =
+            { config, ... }:
+            {
+              nixos = mkIf (config.includes != [ ]) { marks = [ "asked" ]; };
+              includes = [ C ];
+            };
+        in
+        {
+          default = through [
+            asking
+            (returning (mkDefault atClass))
+          ];
+          force = through [
+            asking
+            (returning (mkForce atClass))
+          ];
+        };
+      expected = {
+        default = [
+          "C"
+          "asked"
+        ];
+        force = [
+          "C"
+          "class-x"
+        ];
+      };
+    };
+
+    # A path is refused beside a guard as alone, so no closure in the file passes the loader by; the remedy
+    # that the refusal names serves the file, its closures under their own conditions.
+    test-a-path-beside-a-guard-is-refused-and-its-remedy-serves = {
+      expr =
+        let
+          bound = ./_fixtures/module-function-result/bound.nix;
+          beside =
+            context: r:
+            servedAt context (
+              frameworkOf true [
+                (guardOf "g")
+                (returning r)
+              ]
+            );
+          less.thimble = "x";
+        in
+        {
+          path = beside m.ctx file;
+          closure = beside less bound;
+          remedy = beside m.ctx { imports = [ file ]; };
+          remedyBound = beside m.ctx { imports = [ bound ]; };
+        };
+      expected = {
+        path = "REFUSED";
+        closure = "REFUSED";
+        remedy = [
+          "file"
+          "g"
+        ];
+        remedyBound = [
+          "bound-b"
+          "g"
+        ];
+      };
+    };
+
+    # A file is known by the key that it names, as in the module system: the first of one key stands.
+    test-a-file-is-known-by-its-own-key =
+      let
+        again = {
+          key = "K";
+        }
+        // marks "again";
+        keyed = ./_fixtures/module-function-result/keyed.nix;
+        keyedFunction = ./_fixtures/module-function-result/keyed-function.nix;
+      in
+      {
+        expr = {
+          set = readings {
+            imports = [
+              keyed
+              again
+            ];
+          };
+          function = readings {
+            imports = [
+              keyedFunction
+              again
+            ];
+          };
+          second = readings {
+            imports = [
+              again
+              keyed
+            ];
+          };
+          twice = readings {
+            imports = [
+              file
+              file
+            ];
+          };
+        };
+        expected = {
+          set = both [ "keyed" ] [ "keyed" "p" ];
+          function = both [ "keyed-function" ] [ "keyed-function" "p" ];
+          second = both [ "again" ] [ "again" "p" ];
+          twice = both [ "file" ] [ "file" "p" ];
+        };
+      };
 
     test-what-is-not-read-stays-unread = {
       expr =
@@ -562,10 +694,43 @@ in
                 stronger.nixos = mkOverride 10 { marks = [ "s" ]; };
                 list.includes = [ (marks "i") ];
               };
+          withList = atClass // {
+            includes = [ C ];
+          };
+          near = {
+            alone = [ ];
+            plain = [ plain ];
+            list = [ { includes = [ (marks "i") ]; } ];
+          };
         in
         {
           force = beside mkForce;
           default = beside mkDefault;
+          # the list that is written beside the closure carries the priority, the closure its class key's
+          listForce = builtins.mapAttrs (_: ds: through (ds ++ [ (returning (mkForce withList)) ])) near;
+          listDefault = builtins.mapAttrs (_: ds: through (ds ++ [ (returning (mkDefault withList)) ])) near;
+          # beside a guard it is refused, but for a default whose list loses to another, and a force that loses
+          guardDefault = through [
+            (guardOf "g")
+            (returning (mkDefault atClass))
+          ];
+          guardDefaultListed = through [
+            (guardOf "g")
+            { includes = [ (marks "i") ]; }
+            (returning (mkDefault atClass))
+          ];
+          guardElsewhere = through [
+            (genAspects.guard always { includes = [ (marks "g") ]; })
+            (returning (mkDefault atClass))
+          ];
+          guardForceLoses = through [
+            (genAspects.guard always { nixos = mkOverride 10 { marks = [ "g" ]; }; })
+            (returning (mkForce withList))
+          ];
+          guardForceWins = through [
+            (guardOf "g")
+            (returning (mkForce atClass))
+          ];
           alone = through [ (returning (mkDefault atClass)) ];
         };
       expected = {
@@ -587,6 +752,48 @@ in
             "i"
           ];
         };
+        listForce = {
+          alone = [
+            "C"
+            "class-x"
+          ];
+          plain = [
+            "C"
+            "class-x"
+          ];
+          list = [
+            "C"
+            "class-x"
+          ];
+        };
+        listDefault = {
+          alone = [
+            "C"
+            "class-x"
+          ];
+          plain = [
+            "C"
+            "p"
+          ];
+          list = [
+            "class-x"
+            "i"
+          ];
+        };
+        guardDefault = "REFUSED";
+        guardDefaultListed = [
+          "g"
+          "i"
+        ];
+        guardElsewhere = [
+          "class-x"
+          "g"
+        ];
+        guardForceLoses = [
+          "C"
+          "g"
+        ];
+        guardForceWins = "REFUSED";
         alone = [ "class-x" ];
       };
     };

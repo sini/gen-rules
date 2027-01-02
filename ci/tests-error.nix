@@ -850,6 +850,39 @@ in
       expectedError.msg = "a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration, `nixos` in it, and orders no list there";
     };
 
+    # A path, by its file, its aspect and itself; the remedy serves (`tests/module-function-result.nix`).
+    test-a-path-that-a-module-function-returned-is-refused-by-name = {
+      expr = builtins.deepSeq ((s1.framework {
+        modules = [ ./tests/_fixtures/module-function-result/returns-a-path.nix ];
+      }).r.config.aspects.main.nixos
+      ) null;
+      expectedError.msg = "^gen-rules\\.defunctionalize: .*/module-function-result/returns-a-path\\.nix at \\[\"aspects\",\"main\"\\]: a module function returned the path .*/module-function-result/file\\.nix, which is no module there; return `\\{ imports = \\[ <the path> \\]; \\}`$";
+    };
+
+    # The same beside a guard, where gen-aspects would import the file as it stands.
+    test-a-path-beside-a-guard-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Fired [
+            (genAspects.guard (genAlgebra.term genIdentity.hashIdentity).term.always { nixos.marker = "g"; })
+            ({ config, ... }: ./tests/_fixtures/module-function-result/file.nix)
+          ]).nixos
+          null;
+      expectedError.msg = "a module function returned the path .*/module-function-result/file\\.nix, which is no module there";
+    };
+
+    # A context function can't be told before an entity is known, so an order has nothing of it to order.
+    test-an-order-round-a-closure-beside-a-guard-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Fired [
+            (genAspects.guard (genAlgebra.term genIdentity.hashIdentity).term.always { nixos.marker = "g"; })
+            ({ config, ... }: genMerge.mkBefore ({ thimble, ... }: { nixos.marker = thimble; }))
+          ]).nixos
+          null;
+      expectedError.msg = "a `mkOrder`, `mkBefore` or `mkAfter` stands round a function in what a module function returned, and orders no list there";
+    };
+
     # A module function is applied once.
     test-a-function-that-a-module-function-returned-is-refused-by-name = {
       expr = builtins.deepSeq (s1Main [ ({ config, ... }: { config, ... }: { }) ]).nixos null;
@@ -864,9 +897,9 @@ in
           (s1Fired [
             ({ thimble, ... }: { nixos.marker = "g"; })
             ({ config, ... }: genMerge.mkForce { nixos = { thimble, ... }: { marker = "f"; }; })
-          ]).includes
+          ]).nixos
           null;
-      expectedError.msg = "a closure over coordinates at class key `nixos`, in a configuration that is forced as a whole, stands beside a guard of the same aspect";
+      expectedError.msg = "a closure over coordinates at class key `nixos`, in a configuration that carries a priority as a whole, stands beside a guard of the same aspect";
     };
 
     # A closure in the result of a module function a closure returned.

@@ -470,15 +470,35 @@ let
         else if isAttrs r then
           lowerModule at k r
         else
-          r;
+          throw "gen-rules.defunctionalize: ${whereOf k} at ${toJSON at.base}: a module function returned ${
+            if isPath r then
+              "the path ${toString r}, which is no module there; return `{ imports = [ <the path> ]; }`"
+            else
+              "a value of type ${builtins.typeOf r}; return an attribute set"
+          }";
       lowerModule =
         at: k: m:
         if isPath m then
-          {
-            key = toString m;
-            _file = m;
-            imports = [ (lowerModule at (toString m) (import m)) ];
-          }
+          let
+            l = lowerModule at (toString m) (import m);
+            # A file is known by its path, or by the key that it names itself, which a function says once applied.
+            named =
+              r:
+              {
+                key = toString m;
+                _file = m;
+              }
+              // r;
+          in
+          if l ? __functor then
+            {
+              inherit (l) __functionArgs;
+              __functor = _: args: named (l.__functor l args);
+            }
+          else if isAttrs l then
+            named l
+          else
+            named { imports = [ l ]; }
         else if W.isCallable m && (W.patternOf m).kind != "unreadable" then
           # A top-level module function: wrapped, never applied here; the wrapper keeps its formals,
           # so gen-merge applies it by them (precondition unit 0).
