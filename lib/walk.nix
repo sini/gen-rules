@@ -124,6 +124,13 @@ let
   conditionOf = p: if p.kind == "formals" then tm.all (map tm.has p.required) else tm.always;
 
   isCallable = v: isFunction v || (isAttrs v && v ? __functor);
+  isPublishedCallable =
+    v:
+    v ? __functionArgs
+    && all (k: k == "__functor" || k == "__functionArgs") (attrNames v)
+    && isAttrs v.__functionArgs
+    && all builtins.isBool (builtins.attrValues v.__functionArgs)
+    && prelude.isApplicable v;
 
   # A rule is a function, its header written or published (`{ __functor; __functionArgs; }`, as nixpkgs'
   # `setFunctionArgs` makes it). A record with `ctor`, `over` or `body` is a clause of gen-program's first,
@@ -548,9 +555,22 @@ let
             ];
           }
         else if isAttrs v && v ? __functor then
-          # den v1's `__functor` aspect form is the framework's vocabulary (design open item 9): the
-          # loader carries it unlowered; in the door's output it is a function gen-aspects would hold.
-          if mode.strict or false then
+          # Pure published callable wrappers (`{ __functor; __functionArgs; }`, as `lib.setFunctionArgs`
+          # builds) lower at load time like lambdas; den v1's `__functor` aspect form (with extra fields)
+          # and door outputs (`mode.strict`) keep their existing treatment.
+          if !(mode.strict or false) && isPublishedCallable v then
+            if isModuleFn v then
+              if mode ? moduleFn then
+                {
+                  value = mode.moduleFn pos v;
+                  found = [ ];
+                  bad = [ ];
+                }
+              else
+                leaf v
+            else
+              closureAt pos v
+          else if mode.strict or false then
             {
               value = v;
               found = [ ];

@@ -179,8 +179,11 @@ abnormality defeats.
   `declared = null` a class-key `{ config, foo ? "d", ... }:` is a class module, and the target's
   `_module.args.foo` is the value it reads; `{ host ? null, ... }:` there is looked up by the module
   system, which refuses an argument it does not define (`ci/tests/class-key-coordinates.nix`).
-- **It does not lower `__functor` aspects.** That form is the framework's vocabulary at an aspect position. A
-  closure that returns one there is refused by name. At a rule position it is a function with a published header.
+- **It lowers only pure published wrappers at load time, not `__functor` aspects in general.** A
+  record carrying `__functor` and valid Boolean `__functionArgs` alone (as `lib.setFunctionArgs`
+  builds) is lowered at load-time aspect positions like a lambda; any `__functor` record with extra
+  aspect fields (the framework's vocabulary) or returned inside a strict door output keeps its
+  existing unlowered/refused treatment. At a rule position it is a function with a published header.
 - **It runs no head analysis.** The refusal for an over-approximated door rule (`null` binds or
   suppresses) belongs to the first analysis that reads heads, and no such analysis exists.
 - **It solves nothing.** The patterns emit declarations; gen-program builds the program and
