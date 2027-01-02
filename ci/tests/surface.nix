@@ -10,11 +10,15 @@
         "abnormality"
         "conditionalEdge"
         "defunctionalize"
+        "kindRelation"
         "lambdas"
         "lambdasMount"
         "mkApply"
+        "refRelation"
         "registrations"
+        "revRelation"
         "terminalSlots"
+        "typedRelationalProgram"
       ];
     };
     # P3 row 20: `mkApply`'s field is `nodeKinds`. Its formals are native and closed, so the old

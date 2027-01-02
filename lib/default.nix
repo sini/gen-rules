@@ -19,6 +19,7 @@
   program,
   merge,
   prelude,
+  select ? throw "gen-rules: `select` (gen-select.lib) is required to use `typedRelationalProgram`",
 }:
 let
   T = algebra.term identity.hashIdentity;
@@ -49,10 +50,24 @@ let
       ;
   };
   catalogue = import ./catalogue.nix { inherit T; };
+  typedRelations = import ./typed-relations.nix {
+    inherit
+      algebra
+      program
+      prelude
+      select
+      ;
+  };
 in
 {
   inherit (loader) defunctionalize lambdas lambdasMount;
   inherit (walk) registrations;
   inherit (door) mkApply terminalSlots;
   inherit (catalogue) conditionalEdge abnormality;
+  inherit (typedRelations)
+    kindRelation
+    refRelation
+    revRelation
+    typedRelationalProgram
+    ;
 }

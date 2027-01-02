@@ -133,6 +133,10 @@ let
             algebra
             ;
         }),
+      select ?
+        inputs.gen-select or (import (src [ "gen-select" ]) {
+          inherit algebra;
+        }),
       ...
     }@args:
     # THE CHECK RUNS FIRST, with this root's own resolved `prelude`, so an unknown argument is refused
@@ -161,6 +165,7 @@ let
             program
             merge
             prelude
+            select
             ;
         };
         forced = builtins.deepSeq (builtins.mapAttrs (_: builtins.typeOf) all) null;

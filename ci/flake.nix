@@ -32,6 +32,8 @@
     gen-aspects.inputs.gen-merge.follows = "gen-merge";
     gen-aspects.inputs.gen-identity.follows = "gen-identity";
     gen-aspects.inputs.gen-algebra.follows = "gen-algebra";
+    gen-select.url = "github:sini/gen-select";
+    gen-select.inputs.gen-algebra.follows = "gen-algebra";
   };
 
   outputs =
@@ -46,6 +48,7 @@
       identity = inputs.gen-identity.lib;
       merge = inputs.gen-merge.lib;
       aspects = inputs.gen-aspects.lib;
+      select = inputs.gen-select.lib;
       # The application the hub's `lib/hubSubstrate.nix` performs for `program`, and the ONE
       # gen-program instance this oracle holds: the door fires into it and the cells solve with it.
       program = inputs.gen-program.lib {
@@ -64,6 +67,7 @@
           program
           merge
           prelude
+          select
           ;
       };
     in
@@ -79,6 +83,7 @@
         genProgram = program;
         genMerge = merge;
         genPrelude = prelude;
+        genSelect = select;
       };
       # Cells whose subject is an error MESSAGE cannot live under `testModules`: the batch asserter
       # behind `checks.default` forces every `expr` UNCONDITIONALLY, so a cell with a throwing `expr`

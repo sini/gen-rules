@@ -107,6 +107,7 @@ in
         "lib/catalogue.nix"
         "lib/default.nix"
         "lib/defunctionalize.nix"
+        "lib/typed-relations.nix"
         "lib/walk.nix"
         "flake.nix"
         "default.nix"

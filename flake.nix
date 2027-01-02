@@ -37,6 +37,9 @@
     gen-aspects.inputs.gen-merge.follows = "gen-merge";
     gen-aspects.inputs.gen-identity.follows = "gen-identity";
     gen-aspects.inputs.gen-algebra.follows = "gen-algebra";
+
+    gen-select.url = "github:sini/gen-select";
+    gen-select.inputs.gen-algebra.follows = "gen-algebra";
   };
 
   outputs = _: {
