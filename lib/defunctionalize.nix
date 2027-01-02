@@ -141,7 +141,8 @@ let
   structuring = namesOf merge.moduleSyntax.structuring;
   beside = removeAttrs (namesOf merge.moduleSyntax.shorthandMeta) [ "_module" ];
   besideNames = attrNames beside;
-  # The properties a whole module may be. gen-merge refuses a value of another `_type`, by name.
+  # The properties a whole module may be. gen-merge refuses a value of another `_type`, by name; an order round
+  # the configuration of one aspect is the walk's to judge (`configAt`), which knows a guard under it.
   properties = {
     "if" = null;
     merge = null;
@@ -485,7 +486,10 @@ let
             __functionArgs = (W.patternOf m).formals;
             __functor = _: args: resultAt at k (m args);
           }
-        else if !(isAttrs m) || m ? _type && !(properties ? ${m._type}) then
+        else if
+          !(isAttrs m)
+          || m ? _type && !(properties ? ${m._type} || m._type == "order" && at.entry == "configAt")
+        then
           m
         else if builtins.intersectAttrs structuring m == { } && builtins.intersectAttrs beside m == { } then
           { config = lowerConfig at k m; }

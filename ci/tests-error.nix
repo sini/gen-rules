@@ -827,6 +827,29 @@ in
       expectedError.msg = exactly "gen-rules: s1:0 at [\"aspects\",\"main\",\"content\"]: a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration, `nixos` in it, and orders no list there; write it round the list it orders";
     };
 
+    # The same round the whole result, which gen-merge alone would refuse by its `_type`.
+    test-an-order-round-a-whole-result-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            ({ config, ... }: genMerge.mkBefore { nixos.marker = "B"; })
+          ]).nixos
+          null;
+      expectedError.msg = exactly "gen-rules: s1:0 at [\"aspects\",\"main\"]: a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration, `nixos` in it, and orders no list there; write it round the list it orders";
+    };
+
+    # Beside a guard too, where the text was gen-merge's, of an `includes` that nobody wrote.
+    test-an-order-round-a-whole-result-beside-a-guard-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Fired [
+            ({ thimble, ... }: { nixos.marker = "g"; })
+            ({ config, ... }: genMerge.mkBefore { nixos.marker = "B"; })
+          ]).nixos
+          null;
+      expectedError.msg = "a `mkOrder`, `mkBefore` or `mkAfter` stands round a whole configuration, `nixos` in it, and orders no list there";
+    };
+
     # A module function is applied once.
     test-a-function-that-a-module-function-returned-is-refused-by-name = {
       expr = builtins.deepSeq (s1Main [ ({ config, ... }: { config, ... }: { }) ]).nixos null;

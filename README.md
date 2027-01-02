@@ -95,7 +95,7 @@ What a module function returns is a module, and means the same through the loade
 `imports`, `require` and the other module keys stand beside settings, and `mkIf`, `mkMerge` and an override
 (`mkForce`, `mkDefault`) may stand round all of it. A closure at a class key under such an override keeps that
 priority at the class key. Four results are refused by name: `mkBefore` or `mkAfter` round a whole configuration,
-which orders no list; a function; a path or other value that is no attribute set; and a closure at a class key of
+which orders no list (round a guard it is kept); a function; a path or other value that is no attribute set; and a closure at a class key of
 a configuration forced as a whole, beside a guard of the same aspect (`ci/tests/module-function-result.nix`).
 
 **The door** returns `{ right = { output; scope; }; }` or a refusal value

@@ -598,13 +598,14 @@ let
       # from under it, and a function lifted there keeps its rank where it was written: it is listed unless
       # another definition of its class key is stronger (`mode.options`, the options of the module). An order
       # round all of it orders no list, and the module system would read its marker as settings. So each key under
-      # one is refused where it is read, and under a condition that is off none is.
+      # one is refused where it is read, and under a condition that is off none is. A guard under one keeps it
+      # (`order`): gen-aspects orders what the guard says at each key.
       configAt =
         pos: v:
         if !(isProperty v) then
           aspectAt pos v
         else if v._type == "order" then
-          leaf (orderedAt pos v.content)
+          leaf (orderedAt (x: v // { content = x; }) pos v.content)
         else if v._type == "override" then
           let
             w = rankedAt v.priority (x: x) pos v;
@@ -629,7 +630,7 @@ let
         priority: when: pos: v:
         if isProperty v then
           if v._type == "order" then
-            leaf (orderedAt pos v.content)
+            leaf (orderedAt (x: v // { content = x; }) pos v.content)
           else
             wrapperAt pos v (
               rankedAt priority (if v._type == "if" then x: when (v // { content = x; }) else when)
@@ -668,12 +669,14 @@ let
             w;
       isProperty = v: isAttrs v && v ? _type && !(v ? __functor) && !(aspects.isGuardLeaf v);
       orderedAt =
-        pos: v:
-        if isAttrs v && v ? _type then
+        order: pos: v:
+        if aspects.isGuardLeaf v then
+          order v
+        else if isProperty v then
           if v._type == "order" then
-            orderedAt pos v.content
+            orderedAt (x: order (v // { content = x; })) pos v.content
           else
-            (wrapperAt pos v (p: c: leaf (orderedAt p c))).value
+            (wrapperAt pos v (p: c: leaf (orderedAt order p c))).value
         else if isAttrs v then
           mapAttrs (
             k: _:

@@ -1,7 +1,15 @@
 # What a module function returns means the same through the loader as without it. Each form stands at the
 # aspect `main`, alone and beside a plain definition, and is read through the loader, by gen-merge without
 # it, and by nixpkgs' module system. Contents are compared; their order is not promised.
-{ genMerge, lib, ... }@args:
+{
+  genAlgebra,
+  genAspects,
+  genIdentity,
+  genMerge,
+  genPrelude,
+  lib,
+  ...
+}@args:
 let
   m = import ./_fixtures/mounted.nix args;
   inherit (genMerge)
@@ -119,6 +127,23 @@ let
       applied = frameworkOf false [ output ];
     in
     served applied;
+
+  # the lowering itself, on a definition that holds no closure
+  lowering =
+    (import ../../lib/walk.nix {
+      T = genAlgebra.term genIdentity.hashIdentity;
+      aspects = genAspects;
+      merge = genMerge;
+      prelude = genPrelude;
+    }).walk
+      {
+        cnf = {
+          nodeKinds = null;
+          keySemantics.nixos.category = "class";
+          moduleArgs.config = true;
+        };
+        declared = null;
+      };
 
   # a function of a coordinate, which the loader registers
   inList = {
@@ -344,6 +369,36 @@ in
             "p"
           ];
         };
+      };
+    };
+
+    # A guard under an order keeps it, since gen-aspects orders what a guard says at each key; a plain
+    # set beside that guard is refused where it is read.
+    test-an-order-round-a-guard-is-handed-on = {
+      expr =
+        let
+          guard = genAspects.guard (genAlgebra.term genIdentity.hashIdentity).term.always {
+            description = "g";
+          };
+          at = v: (lowering.configAt [ ] v).value;
+          merged = at (
+            mkBefore (mkMerge [
+              guard
+              B
+            ])
+          );
+        in
+        {
+          alone = at (mkBefore guard) == mkBefore guard;
+          ifOn = at (mkIf true (mkAfter guard)) == mkIf true (mkAfter guard);
+          beside = builtins.head merged.contents == mkBefore guard;
+          plain = orRefused (builtins.elemAt merged.contents 1);
+        };
+      expected = {
+        alone = true;
+        ifOn = true;
+        beside = true;
+        plain = "REFUSED";
       };
     };
 
