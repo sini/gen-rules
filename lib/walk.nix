@@ -632,11 +632,14 @@ let
           let
             # Settings beside the keys of a module, or brought by them. A function of the coordinates is refused there,
             # wherever it stands: one lifted from a class key would stand beside a definition that forces the class,
-            # and what the body of any other says can't be judged before it fires.
+            # and what the body of any other says can't be judged before it fires. So is a key of a module that is
+            # still among these settings: it stood under a condition, in an `mkMerge` or in `config`, where gen-merge
+            # reads none, and what it names would be lost.
             broughtAt =
               pos: v:
               let
                 w = aspectAt pos v;
+                keys = namedIn v;
               in
               if !(isAttrs v) || v ? __functor || v ? __bodyTerm || aspects.isGuardLeaf v then
                 w
@@ -645,9 +648,21 @@ let
                 // {
                   value = merge.mkMerge [
                     w.value
-                    (merge.mkIf (w.found != [ ] && refusedFunction (head w.found).pos) { includes = [ ]; })
+                    (merge.mkIf (
+                      keys != [ ] && refusedKey pos (head keys) || w.found != [ ] && refusedFunction (head w.found).pos
+                    ) { includes = [ ]; })
                   ];
                 };
+            # the keys of a module that hold something, which as settings would be lost
+            namedIn = v: filter (k: v ? ${k} && v.${k} != [ ] && v.${k} != { }) heldByModules;
+            refusedKey =
+              pos: k:
+              throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: `${k}` is a key of a module and no setting, and stands under a condition, in an `mkMerge` or in `config`, in a result where `imports`, `require` or another key of a module stands beside settings; ${
+                if k == "config" then
+                  "write what it holds among the other settings"
+                else
+                  "write it in a module of its own, `{ ${k} = …; }`, beside the one that holds the settings, and a condition on a module inside that module"
+              }";
             refusedFunction =
               pos:
               throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a function of the coordinates, in a result where `imports`, `require` or another key of a module stands beside settings; write what it returns as a definition of its own, outside any module function: `{ host, ... }: { … }`";
@@ -695,8 +710,7 @@ let
               else
                 let
                   classes = classesOf v;
-                  # the keys of a module that hold something, which as settings would be lost
-                  named = filter (k: v ? ${k} && v.${k} != [ ] && v.${k} != { }) heldByModules;
+                  named = namedIn v;
                 in
                 if at.unread or false && (classes != [ ] || v ? includes || (aspectAt pos v).found != [ ]) then
                   throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration (${quoted (attrNames v)}), in a result where `imports`, `require` or another key of a module stands beside settings; write the priority at each key: `{ <key> = mkForce …; }`"

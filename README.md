@@ -106,6 +106,8 @@ settings, and `mkIf` and `mkMerge` may stand round all of it. These results are 
   `{ imports = [ ./file.nix ]; }`. The path is a change: before, the loader imported such a file, which
   neither gen-merge alone nor nixpkgs does.
 - A `require` or an `imports` that is no list.
+- In what such a result brings, `imports` or another key of a module under `mkIf`, in an `mkMerge` or in `config`,
+  where it is a setting. Write it in a module of its own, beside the one that holds the settings.
 
 Open: a closure at a class key of such a result, under an override round all of it, is ranked among the lists
 of `includes` and not at its class key, so it may be refused, or stand or fall without a word.

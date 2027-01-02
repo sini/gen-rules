@@ -652,6 +652,8 @@ in
             )).success;
           pair = gate: place: w: {
             brought = told gate (place (returning ({ imports = [ w ]; } // B)));
+            # and the same content beside the key, in the result itself
+            beside = told gate (place (returning ({ imports = [ B ]; } // w)));
             twin = told gate (place (B // w));
           };
           read = builtins.mapAttrs (
@@ -670,7 +672,7 @@ in
                 lib.mapAttrsToList (
                   place: ws:
                   map (w: "${gate} ${place} ${w}") (
-                    builtins.attrNames (lib.filterAttrs (_: x: x.brought != x.twin) ws)
+                    builtins.attrNames (lib.filterAttrs (_: x: x.brought != x.twin || x.beside != x.twin) ws)
                   )
                 ) ps
               )
@@ -682,10 +684,12 @@ in
         let
           refused = {
             brought = false;
+            beside = false;
             twin = false;
           };
           served = {
             brought = true;
+            beside = true;
             twin = true;
           };
         in
@@ -709,6 +713,55 @@ in
             };
           };
         };
+    };
+
+    # Where gen-merge reads no key of a module, under a condition, in an `mkMerge` or in `config`, it would be lost
+    # with what it names. Whatever brings such a module, a function or a file too. The remedy is a module of its own.
+    test-a-key-of-a-module-that-is-a-setting-is-refused-where-it-is-brought = {
+      expr =
+        let
+          named = {
+            imports = [ file ];
+          }
+          // B;
+          brought = x: through [ (returning ({ imports = [ x ]; } // C)) ];
+        in
+        {
+          condition = brought (mkIf true named);
+          merged = brought (mkMerge [ ({ require = [ file ]; } // B) ]);
+          config = brought { config = named; };
+          function = brought (returning (mkIf true named));
+          beneath = brought { imports = [ (mkIf true named) ]; };
+          configUnder = brought (mkIf true { config = B; });
+          off = brought (mkIf false named);
+          remedy = through [
+            (returning (
+              {
+                imports = [
+                  { imports = [ file ]; }
+                  (returning (mkIf true (marks "own")))
+                  (mkIf true B)
+                ];
+              }
+              // C
+            ))
+          ];
+        };
+      expected = {
+        condition = "REFUSED";
+        merged = "REFUSED";
+        config = "REFUSED";
+        function = "REFUSED";
+        beneath = "REFUSED";
+        configUnder = "REFUSED";
+        off = [ "C" ];
+        remedy = [
+          "B"
+          "C"
+          "file"
+          "own"
+        ];
+      };
     };
 
     # A file is known by the key that it names, as in the module system: the first of one key stands.

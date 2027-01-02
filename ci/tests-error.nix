@@ -1036,6 +1036,27 @@ in
       expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\"]: `imports` is a set, and names a list of modules; write `imports = [ … ]`";
     };
 
+    test-a-key-of-a-module-that-is-a-setting-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            (
+              { config, ... }:
+              {
+                imports = [
+                  (genMerge.mkIf true {
+                    imports = [ ./tests/_fixtures/module-function-result/file.nix ];
+                    nixos.marker = "B";
+                  })
+                ];
+                description = "d";
+              }
+            )
+          ]).includes
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\",\"content\"]: `imports` is a key of a module and no setting, and stands under a condition, in an `mkMerge` or in `config`, in a result where `imports`, `require` or another key of a module stands beside settings; write it in a module of its own, `{ imports = …; }`, beside the one that holds the settings, and a condition on a module inside that module";
+    };
+
     test-a-require-that-is-no-list-is-refused-by-name = {
       expr =
         builtins.deepSeq
