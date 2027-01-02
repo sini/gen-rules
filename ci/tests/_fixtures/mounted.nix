@@ -36,16 +36,17 @@ let
       extra ? [ ],
       # without the loader, for what the module system itself makes of a module
       loaded ? true,
-      # classes beside `nixos`
-      classes ? { },
+      # the strict gates of gen-aspects, `closedKeys` and `recursiveClosed`
+      gate ? { },
     }:
     let
       cnf0 = {
         nodeKinds = if closed then D else null;
-        keySemantics = keySemantics // classes;
+        inherit keySemantics;
         inherit (w) moduleArgs;
         aspectModules = [ (R.lambdasMount "lambdas") ] ++ extra;
-      };
+      }
+      // gate;
       declared = if closed then D else null;
       schema = aspects.mkAspectSchema cnf0;
       load =
