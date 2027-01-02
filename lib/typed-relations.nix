@@ -360,7 +360,11 @@ let
             else
               head matches;
 
-          allKnownIds = prelude.genAttrs (concatMap (rName: regIds.${rName}) knownRegNames) (_: true);
+          isKnownId =
+            g:
+            any (rName: byRegId.${rName} ? ${g}) (
+              allUsedRegs ++ filter (r: !(elem r allUsedRegs)) knownRegNames
+            );
           allDisplayKeys = prelude.genAttrs (concatMap (
             rName: attrNames knownRegs.${rName}.entries
           ) knownRegNames) (_: true);
@@ -566,51 +570,59 @@ let
                 tag = sel.__sel;
               in
               if tag == "star" then
-                true
+                sel
               else if tag == "attrs" then
                 if !isAttrs (sel.a or null) then
                   throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.attrs` requires an attrset"
                 else
-                  all (
-                    k:
-                    if k == "name" then
-                      if isString sel.a.name then
-                        true
-                      else
-                        throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector `name` expects a string"
-                    else if regKind.refs ? ${k} then
-                      let
-                        refInfo = regKind.refs.${k};
-                        toReg = head (filter (rName: knownRegs.${rName}.kind.kind == refInfo.refKind) knownRegNames);
-                        c = refContainerOf (refInfo.type or null);
-                        v = sel.a.${k};
-                        chk = x: builtins.seq (refIdOf "typedRelationalProgram rule '${ruleName}' selector" toReg x) true;
-                      in
-                      if c == "list" then
-                        if isList v then
-                          all chk v
-                        else
-                          throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector ref list '${k}' expects a list"
-                      else if c == "attrs" then
-                        if isAttrs v && !(v ? id_hash) then
-                          all chk (attrValues v)
-                        else
-                          throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector ref attrs '${k}' expects an attrset"
-                      else if v == null then
-                        true
-                      else
-                        chk v
-                    else if regKind.options ? ${k} then
-                      let
-                        ft = optionFinalType (regKind.options.${k}.type or null);
-                      in
-                      if !isAttrs ft || (ft.check or (_: true)) sel.a.${k} then
-                        true
-                      else
-                        throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector field '${k}' on kind '${regKind.kind}' failed option type check"
-                    else
-                      throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector references undeclared field '${k}' on kind '${regKind.kind}'"
-                  ) (attrNames sel.a)
+                  let
+                    rewrittenA = listToAttrs (
+                      map (k: {
+                        name = k;
+                        value =
+                          if k == "name" then
+                            if isString sel.a.name then
+                              sel.a.name
+                            else
+                              throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector `name` expects a string"
+                          else if regKind.refs ? ${k} then
+                            let
+                              refInfo = regKind.refs.${k};
+                              toReg = head (filter (rName: knownRegs.${rName}.kind.kind == refInfo.refKind) knownRegNames);
+                              c = refContainerOf (refInfo.type or null);
+                              v = sel.a.${k};
+                              canon = x: byRegId.${toReg}.${refIdOf "typedRelationalProgram rule '${ruleName}' selector" toReg x};
+                            in
+                            if c == "list" then
+                              if isList v then
+                                map canon v
+                              else
+                                throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector ref list '${k}' expects a list"
+                            else if c == "attrs" then
+                              if isAttrs v && !(v ? id_hash) then
+                                builtins.mapAttrs (_: canon) v
+                              else
+                                throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector ref attrs '${k}' expects an attrset"
+                            else if v == null then
+                              null
+                            else
+                              canon v
+                          else if regKind.options ? ${k} then
+                            let
+                              ft = optionFinalType (regKind.options.${k}.type or null);
+                            in
+                            if !isAttrs ft || (ft.check or (_: true)) sel.a.${k} then
+                              sel.a.${k}
+                            else
+                              throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector field '${k}' on kind '${regKind.kind}' failed option type check"
+                          else
+                            throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector references undeclared field '${k}' on kind '${regKind.kind}'";
+                      }) (attrNames sel.a)
+                    );
+                  in
+                  builtins.seq (all (k: builtins.seq rewrittenA.${k} true) (attrNames rewrittenA)) (
+                    sel // { a = rewrittenA; }
+                  )
               else if tag == "kind" || tag == "subkind" then
                 let
                   ok =
@@ -618,7 +630,7 @@ let
                     || (tag == "subkind" && ((regKind.__kindAncestors or { }) ? ${sel.kind or ""}));
                 in
                 if ok then
-                  true
+                  sel
                 else
                   throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector `sel.${tag}` does not match kind '${regKind.kind}' of registry '${regName}'"
               else if tag == "entity" then
@@ -640,28 +652,42 @@ let
                 else if !isString id || !(byRegId.${regName} ? ${id}) then
                   throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.node` references unregistered entity '${toString id}' in registry '${regName}'"
                 else
-                  true
+                  sel
               else if tag == "and" || tag == "any" then
                 if !isList (sel.selectors or null) then
                   throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.${tag}` expects a list of selectors"
                 else
-                  all (validateSelector ruleName regName regKind parentInfo) sel.selectors
+                  let
+                    subs = map (validateSelector ruleName regName regKind parentInfo) sel.selectors;
+                  in
+                  builtins.seq (length subs) (sel // { selectors = subs; })
               else if tag == "not" then
-                validateSelector ruleName regName regKind parentInfo (sel.selector or null)
+                sel // { selector = validateSelector ruleName regName regKind parentInfo (sel.selector or null); }
               else if tag == "has" || tag == "within" then
                 if parentInfo == null then
                   throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.${tag}` requires `parentVar` and `parentField` on the select entry"
                 else
-                  validateSelector ruleName regName regKind parentInfo (sel.selector or null)
+                  sel // { selector = validateSelector ruleName regName regKind parentInfo (sel.selector or null); }
               else if tag == "parentMatches" then
                 if parentInfo == null then
                   throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.parentMatches` requires `parentVar` and `parentField` on the select entry"
                 else
-                  validateSelector ruleName parentInfo.regName parentInfo.regKind null (sel.selector or null)
+                  sel
+                  // {
+                    selector = validateSelector ruleName parentInfo.regName parentInfo.regKind null (
+                      sel.selector or null
+                    );
+                  }
               else if tag == "containedAs" then
-                isString (sel.label or null)
+                if isString (sel.label or null) then
+                  sel
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.containedAs` expects a string label"
               else if tag == "when" then
-                isFunction (sel.fn or null) || (isAttrs (sel.fn or null) && sel.fn ? __functor)
+                if isFunction (sel.fn or null) || (isAttrs (sel.fn or null) && sel.fn ? __functor) then
+                  sel
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.when` expects a function"
               else
                 throw "gen-rules.typedRelationalProgram: rule '${ruleName}' unsupported selector tag '${toString tag}'";
 
@@ -741,7 +767,7 @@ let
                 else
                   throw "gen-rules.typedRelationalProgram: rule '${r.name}' `selects` must be a list";
 
-              _checkSelects = all (
+              rewrittenSelects = map (
                 s:
                 let
                   _s =
@@ -787,7 +813,7 @@ let
                           regKind = pRegKind;
                         };
                 in
-                validateSelector r.name regName regKind parentInfo _s.selector
+                _s // { selector = validateSelector r.name regName regKind parentInfo _s.selector; }
               ) sels;
 
               guards =
@@ -919,7 +945,9 @@ let
                   true
               ) guards;
             in
-            builtins.seq (_checkSelects && _checkGuards) (r // { inherit varRegs; });
+            builtins.seq (all (s: builtins.seq s.selector true) rewrittenSelects && _checkGuards) (
+              r // { inherit varRegs rewrittenSelects; }
+            );
 
           checkedRules = map checkTypedRule rules;
 
@@ -929,8 +957,11 @@ let
             ++ concatMap (name: relations.${name}) (attrNames relations)
             ++ concatMap (r: attrValues r.varRegs) checkedRules
           );
+          allUsedRegs = prelude.unique (
+            (if prior == null then [ ] else prior._typedMeta.usedRegs) ++ usedRegs
+          );
 
-          # Check id_hash disjointness across all known registries (prior + current, used or unused).
+          # Check id_hash disjointness only between registries used in this pass or any earlier pass.
           _crossDisjoint =
             let
               tagged = concatMap (
@@ -939,7 +970,7 @@ let
                   inherit id;
                   reg = r;
                 }) regIds.${r}
-              ) knownRegNames;
+              ) allUsedRegs;
               grouped = groupBy (x: x.id) tagged;
               dups = filter (id: length grouped.${id} > 1) (attrNames grouped);
             in
@@ -1063,19 +1094,24 @@ let
             else
               let
                 withheldSet = prelude.genAttrs prior.model.withheldAtoms (_: true);
-                active = filter (
-                  a:
-                  substring 0 1 a == "["
-                  && (
-                    (withheldSet ? ${a})
-                    || (
-                      let
-                        r = prior.model.resolve a;
-                      in
-                      r.flag == "U" || r.included
+                active =
+                  filter
+                    (
+                      a:
+                      (substring 0 4 a == "[\"s:" || substring 0 4 a == "[\"a:")
+                      && (
+                        (withheldSet ? ${a})
+                        || (
+                          let
+                            r = prior.model.resolve a;
+                          in
+                          r.flag == "U" || r.included
+                        )
+                      )
                     )
-                  )
-                ) prior.program.atoms;
+                    (
+                      attrNames (prelude.genAttrs (prior.program.atoms ++ map (e: e.atom) prior.interpretation) (_: true))
+                    );
                 parsed = filter (xs: isList xs && length xs >= 1 && isString (head xs)) (map fromJSON active);
                 byRel = groupBy head parsed;
               in
@@ -1100,7 +1136,7 @@ let
           lowerRuleFilters =
             r:
             let
-              sels = r.selects or [ ];
+              sels = r.rewrittenSelects;
               guards = r.guards or [ ];
               selLowered = genList (
                 i:
@@ -1342,9 +1378,9 @@ let
                 tupleGroups = prelude.genAttrs (map (t: t.group) (builtins.seq _tuplesOk _aggRec.tuples)) (_: true);
                 _checkGroupIds = all (
                   g:
-                  if isString g && (allDisplayKeys ? ${g}) && !(allKnownIds ? ${g}) then
+                  if isString g && (allDisplayKeys ? ${g}) && !(isKnownId g) then
                     throw "gen-rules.typedRelationalProgram: aggregate group '${g}' is a registry display name, not a typed entity `id_hash`"
-                  else if !isString g || g == "" || (!(allKnownIds ? ${g}) && !(tupleGroups ? ${g})) then
+                  else if !isString g || g == "" || (!(tupleGroups ? ${g}) && !(isKnownId g)) then
                     throw "gen-rules.typedRelationalProgram: aggregate group '${toString g}' has no tuples and is not a registered entity"
                   else
                     true
@@ -1384,6 +1420,7 @@ let
           inherit solved;
           _typedMeta = {
             inherit passIndex allSigs;
+            usedRegs = allUsedRegs;
             registries = knownRegs;
             inputKeys =
               priorInputKeys

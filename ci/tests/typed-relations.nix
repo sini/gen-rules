@@ -2132,7 +2132,7 @@ in
               prior = pTrueUndef;
             }
           );
-          collidingIdUnusedPriorRegRefused = refused (
+          collidingIdUsedPriorRegRefused = refused (
             genRules.typedRelationalProgram {
               registries = {
                 h = {
@@ -2145,7 +2145,13 @@ in
               relations = {
                 x = [ "h" ];
               };
-              rules = [ ];
+              rules = [
+                {
+                  name = "x";
+                  head = L "x" [ "y" ];
+                  pos = [ (L kindHRel [ "y" ]) ];
+                }
+              ];
               complete = true;
               prior = pTrueUndef;
             }
@@ -2158,7 +2164,266 @@ in
         rawPriorRefused = true;
         sameKindNewNameRefused = true;
         sameRegPassedAgainRefused = true;
-        collidingIdUnusedPriorRegRefused = true;
+        collidingIdUsedPriorRegRefused = true;
+      };
+    };
+
+    # Fifth-head cells: B1 (undefined fact, true interp, agg.facts undecided guarded later),
+    # B2 (sel.attrs ref by id_hash positive & under not), and unused registry laziness
+    test-fifth-head-lost-facts-sel-ref-by-id-and-unused-reg = {
+      expr =
+        let
+          pFactsAndInterp = genRules.typedRelationalProgram {
+            registries = regsS // {
+              h = {
+                kind = kindH;
+                entries = {
+                  h0 = ent "h0" { };
+                };
+              };
+              unusedLazy = {
+                kind = mkKind "unused" { };
+                entries = {
+                  bad = throw "unused registry entry MUST NOT be forced";
+                };
+              };
+            };
+            facts = {
+              fUndef = {
+                signature = [ "s" ];
+                tuples = [ [ "s1" ] ];
+                undefined = [ [ "s0" ] ];
+              };
+            };
+            relations = {
+              base = [ "s" ];
+              fromInterp = [ "s" ];
+              forAgg = [ "s" ];
+            };
+            rules = [
+              {
+                name = "b";
+                head = L "base" [ "x" ];
+                pos = [ (L "fUndef" [ "x" ]) ];
+              }
+              {
+                name = "fi";
+                head = L "fromInterp" [ "x" ];
+                pos = [ (L "base" [ "x" ]) ];
+              }
+              {
+                name = "fa";
+                head = L "forAgg" [ "x" ];
+                pos = [ (L "fUndef" [ "x" ]) ];
+              }
+            ];
+            interpretation = [
+              {
+                rel = "fromInterp";
+                args = [ "s0" ];
+                verdict = "true";
+              }
+            ];
+            complete = true;
+            prior = null;
+            aggregate = {
+              groups = [ "s0" ];
+              tuples = [
+                {
+                  group = "s0";
+                  member = "s0";
+                  rel = "forAgg";
+                  args = [ "s0" ];
+                  value = 5;
+                }
+              ];
+              comparison = {
+                measure = "sum";
+                op = ">=";
+                bound = 4;
+              };
+            };
+          };
+          regsWithH0 = {
+            s = {
+              kind = kindS;
+              entries = {
+                a = ent "s0" {
+                  n = null;
+                  h = ent "h0" { };
+                  env = null;
+                  want = "prod";
+                  tag = "web";
+                };
+                b = ent "s1" {
+                  n = null;
+                  h = null;
+                  env = "prod";
+                  want = "prod";
+                  tag = "db";
+                };
+              };
+            };
+            h = {
+              kind = kindH;
+              entries = {
+                main = ent "h0" { };
+              };
+            };
+          };
+          pNext = genRules.typedRelationalProgram {
+            registries = { };
+            facts = {
+              aggUndec = pFactsAndInterp.aggregate.facts "s";
+            };
+            relations = {
+              k2Unguarded = [ "s" ];
+              k2Guarded = [ "s" ];
+              k4Unguarded = [ "s" ];
+              k4Guarded = [ "s" ];
+              t2Unguarded = [ "s" ];
+              t2Guarded = [ "s" ];
+            };
+            rules = [
+              {
+                name = "k2u";
+                head = L "k2Unguarded" [ "x" ];
+                pos = [ (L "base" [ "x" ]) ];
+              }
+              {
+                name = "k2g";
+                head = L "k2Guarded" [ "x" ];
+                pos = [ (L "base" [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "want";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "prod";
+                    };
+                  }
+                ];
+              }
+              {
+                name = "k4u";
+                head = L "k4Unguarded" [ "x" ];
+                pos = [ (L "fromInterp" [ "x" ]) ];
+              }
+              {
+                name = "k4g";
+                head = L "k4Guarded" [ "x" ];
+                pos = [ (L "fromInterp" [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "want";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "prod";
+                    };
+                  }
+                ];
+              }
+              {
+                name = "t2u";
+                head = L "t2Unguarded" [ "x" ];
+                pos = [ (L "aggUndec" [ "x" ]) ];
+              }
+              {
+                name = "t2g";
+                head = L "t2Guarded" [ "x" ];
+                pos = [ (L "aggUndec" [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "want";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "prod";
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = pFactsAndInterp;
+          };
+          pSelId = genRules.typedRelationalProgram {
+            registries = regsWithH0;
+            relations = {
+              byId = [ "s" ];
+              notById = [ "s" ];
+            };
+            rules = [
+              {
+                name = "bi";
+                head = L "byId" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                selects = [
+                  {
+                    var = "x";
+                    selector = genSelect.attrs { h = "h0"; };
+                  }
+                ];
+              }
+              {
+                name = "nbi";
+                head = L "notById" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                selects = [
+                  {
+                    var = "x";
+                    selector = genSelect.not (genSelect.attrs { h = "h0"; });
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = null;
+          };
+        in
+        {
+          k2 = [
+            (tv pNext.model (pNext.atom "k2Unguarded" [ "s0" ]))
+            (tv pNext.model (pNext.atom "k2Guarded" [ "s0" ]))
+          ];
+          k4 = [
+            (tv pNext.model (pNext.atom "k4Unguarded" [ "s0" ]))
+            (tv pNext.model (pNext.atom "k4Guarded" [ "s0" ]))
+          ];
+          t2 = [
+            (tv pNext.model (pNext.atom "t2Unguarded" [ "s0" ]))
+            (tv pNext.model (pNext.atom "t2Guarded" [ "s0" ]))
+          ];
+          byIdS0 = tv pSelId.model (pSelId.atom "byId" [ "s0" ]);
+          byIdS1 = tv pSelId.model (pSelId.atom "byId" [ "s1" ]);
+          notByIdS0 = tv pSelId.model (pSelId.atom "notById" [ "s0" ]);
+          notByIdS1 = tv pSelId.model (pSelId.atom "notById" [ "s1" ]);
+        };
+      expected = {
+        k2 = [
+          "U"
+          "U"
+        ];
+        k4 = [
+          "T"
+          "T"
+        ];
+        t2 = [
+          "U"
+          "U"
+        ];
+        byIdS0 = "T";
+        byIdS1 = "F";
+        notByIdS0 = "F";
+        notByIdS1 = "T";
       };
     };
   };
