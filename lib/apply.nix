@@ -806,7 +806,7 @@ let
         else if reg == null then
           refuse "unregistered" {
             inherit id;
-            message = "no closure is registered under ${rootId}; the framework's loader registers each closure it lowers";
+            message = "no closure is registered under ${rootId}; the framework's loader registers each closure it lowers. It does not search a set holding `outPath` and `drvPath` with `type = \"derivation\"`, which it takes for a package: where the closure is written under such a set, rename one of those keys, or write the package in a class's content, `meta` or a data key";
           }
         else if rebound != [ ] then
           refuse "source-rebound" {

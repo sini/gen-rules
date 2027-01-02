@@ -306,6 +306,28 @@ in
       expr = heldDrv { includes = [ drv ]; };
       expectedError.msg = drvRefused ''["includes",0]'';
     };
+    # an aspect that declares all three names is taken for a package: the door's refusal says so
+    test-a-closure-under-a-set-taken-for-a-package-says-so = {
+      expr =
+        let
+          f = s1.framework {
+            modules = [
+              {
+                config.aspects.main = {
+                  type = "derivation";
+                  outPath = "/x";
+                  drvPath = "/y";
+                  includes = [ s1.inner ];
+                };
+              }
+            ];
+          };
+        in
+        map (f.fire s1.ctx) (s1.guardsIn f.r.config.aspects.main);
+      expectedError.msg =
+        genPrelude.escapeRegex "It does not search a set holding `outPath` and `drvPath` with `type = \"derivation\"`, which it takes for a package: where the closure is written under such a set, rename one of those keys, or write the package in a class's content, `meta` or a data key"
+        + "$";
+    };
     test-returned-key-ref-is-refused-by-name = {
       expr = p.fire (_: p.ref "y");
       expectedError.msg = exactly (refusal "[]");

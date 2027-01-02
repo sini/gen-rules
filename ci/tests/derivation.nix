@@ -197,6 +197,42 @@ in
       ];
     };
 
+    # the remedies of the door's refusal, on the aspect that meets it: one of the three names gone, or the
+    # package in class content or `meta`
+    test-the-remedies-for-a-set-taken-for-a-package-serve-the-closure = {
+      expr =
+        map
+          (
+            main:
+            let
+              f = m.framework {
+                modules = [
+                  {
+                    config.aspects.main = main // {
+                      includes = [ m.inner ];
+                    };
+                  }
+                ];
+              };
+            in
+            map (n: (f.fire m.ctx n).description) (m.guardsIn f.r.config.aspects.main)
+          )
+          [
+            {
+              type = "derivation";
+              outPath = "/x";
+              drvPathOfIt = "/y";
+            }
+            { nixos.package = drv; }
+            { meta.package = drv; }
+          ];
+      expected = [
+        [ "T-x" ]
+        [ "T-x" ]
+        [ "T-x" ]
+      ];
+    };
+
     # a derivation, and a set written by hand as one, reach the reader of a data key whole: every name,
     # and each function still callable
     test-a-data-key-carries-the-set-whole = {

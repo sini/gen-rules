@@ -184,9 +184,11 @@ let
     bad = [ { inherit pos why; } ];
   };
   # A derivation refers to itself (`out`, `all`), so a search for functions that enters one does not end.
-  # Only a search asks this, and a search has already forced every attribute: a value's reader reads no more
-  # than before. `outPath` and `drvPath` are asked by name and never read, `type` last: a set holding all three
-  # says in every way that it is a derivation, and is not searched even where it was written by hand.
+  # Only a search asks this. A search has already forced every attribute it walks, so a value's reader reads
+  # what it read before, but for one shape: a declared data key is not walked, so where `type` is such a key,
+  # its value throws, and `outPath` and `drvPath` stand beside it, the host that uses the aspect reads it now.
+  # `outPath` and `drvPath` are asked by name and never read, `type` last: a set holding all three says in
+  # every way that it is a derivation, and is not searched even where it was written by hand.
   # `lib.toDerivation` gives no `drvPath`, so its result is searched as any set is.
   isDerivation = v: v ? outPath && v ? drvPath && (v.type or null) == "derivation";
   leaf = v: {
