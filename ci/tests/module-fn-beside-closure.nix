@@ -1,9 +1,8 @@
 # S1 beside a closure: a module function `y` written at the same aspect key as a
 # context closure `x`. gen-rules lowers `x` into a door node, a guard record, so `main` is a guard
-# carrier; gen-aspects applies `y` once, in the one evaluation, in its own `includes` element (the T4
-# home, as beside a plain definition), and the carrier holds that element in a `coerced` fragment.
-# `viewOf` reads a carrier as a node whose own table is empty and whose `includes` are its coerced
-# elements, so the closure in `y`'s result registers in its element's table and the door finds it.
+# carrier; `y` is a definition of `main`, applied once, in the one evaluation, beside that guard, and
+# reads the instance `x` fires. `viewOf` reads the carrier, so a closure in `y`'s result registers and
+# the door finds it.
 #
 # RED (measured at gen-rules 8ebc889, gen-aspects 6c9ea4e): `y` was held raw, registrations read 1 of
 # 2 and firing `main` handed the raw function onward.
@@ -215,12 +214,16 @@ let
     registrations = 2;
     served = t4 addr;
   };
-  # `other` is a carrier (`x` and a module function), and `main` carries it by value
+  # `other` is a carrier (`x` and a module function), and `main` carries it by value. The function
+  # writes no `description`, which `x` writes (`./module-fn-description.nix` is that case); its "Y" is
+  # list content, so both sides arrive
   yAt = at: {
     key = "y-${at}";
     config.aspects.${at} = { config, ... }: {
-      description = "Y";
-      includes = [ inner ];
+      includes = [
+        { description = "Y"; }
+        inner
+      ];
     };
   };
   otherCarrier = [
@@ -268,7 +271,7 @@ in
       };
     };
 
-    # G2: firing `main` serves `x`'s text and, through `y`'s applied element, `inner`'s
+    # G2: firing `main` serves `x`'s text and, through `y`'s definition, `inner`'s, as its control does
     test-g2-firing-the-carrier-serves-both = {
       expr = {
         carrier = served [
@@ -281,12 +284,9 @@ in
         ];
       };
       expected = {
-        carrier = t4 [
-          "ky"
-          "aspects"
-          "main"
-          "includes"
-          0
+        carrier = [
+          "G-x"
+          "T-x"
         ];
         control = [
           "G-x"
@@ -295,7 +295,7 @@ in
       };
     };
 
-    # G3: two module functions beside the closure, each in its own element
+    # G3: two module functions beside the closure, each registers its own closure
     test-g3-two-module-functions-register-each = {
       expr = {
         registrations = regs [
@@ -311,24 +311,11 @@ in
       };
       expected = {
         registrations = 3;
-        served =
-          t4 [
-            "ky"
-            "aspects"
-            "main"
-            "includes"
-            0
-          ]
-          ++ [
-            (declared [
-              "ky2"
-              "aspects"
-              "main"
-              "includes"
-              0
-            ])
-            "B-b"
-          ];
+        served = [
+          "G-x"
+          "T-x"
+          "B-b"
+        ];
       };
     };
 
@@ -403,23 +390,13 @@ in
         ];
       };
       expected = {
-        fires = t4 [
-          "ky"
-          "imports"
-          0
-          "aspects"
-          "main"
-          "includes"
-          0
+        fires = [
+          "G-x"
+          "T-x"
         ];
-        control = t4 [
-          "ky"
-          "imports"
-          0
-          "aspects"
-          "main"
-          "includes"
-          0
+        control = [
+          "G-x"
+          "T-x"
         ];
       };
     };
@@ -857,7 +834,7 @@ in
       };
     };
 
-    # D2: beside a module function at `main`, the element's own closures looked up through its view
+    # D2: beside a module function at `main`, which includes a closure of its own
     test-d2-a-carrier-included-beside-a-module-function-is-served = {
       expr = servedAll (
         otherCarrier
@@ -875,13 +852,6 @@ in
       );
       expected = [
         "Aspect main"
-        (declared [
-          "kmainFn"
-          "aspects"
-          "main"
-          "includes"
-          0
-        ])
         "M-b"
         "G-x"
         "Y"

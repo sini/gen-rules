@@ -86,6 +86,10 @@ door rule carrying its declared contract (`emits`, `binds`, `suppresses`, and op
 `terminals`). Nothing is applied: a top-level module function is wrapped by its formals and applied
 later by gen-merge.
 
+A module function at an aspect position is a definition of that aspect. If it and another definition,
+a context closure included, each write `description`, reading `description` is refused by name; write it
+once, or `mkForce` one.
+
 **The door** returns `{ right = { output; scope; }; }` or a refusal value
 `{ left = { code; witness; }; }`. It never throws. These are the refusal codes:
 
@@ -166,8 +170,8 @@ abnormality defeats.
   throws hides only its own closures. That holds between members only: a nested aspect's closures stand in
   its member's table, so one that throws hides every closure of that member. A load-time closure, whose
   record the root holds, reads only the tables its site names. Records found under one id unite by `==`,
-  and differing ones are refused by name (`duplicate-registration`), except two at one site of the root
-  table, which gen-merge refuses first, as conflicting definitions. A loader over aspect positions without
+  and differing ones are refused by name (`duplicate-registration`), except two written into one table
+  (a site of the root table, or one aspect's own), which gen-merge refuses first, as conflicting definitions. A loader over aspect positions without
   the mount is refused by name (`ci/tests/s1.nix`).
 - **It does not serve a closure written in the result of a module function that a closure returned.**
   The door holds neither the module arguments that closure is created under nor a table to register

@@ -555,6 +555,7 @@ in
         };
       in
       {
+        # the function is a definition of `main`, so its record and the written one meet in one table
         expr = builtins.deepSeq (s1Fire [
           { aspects.main = s1.shared; }
           {
@@ -566,7 +567,7 @@ in
             };
           }
         ] s1.ctx) null;
-        expectedError.msg = genPrelude.escapeRegex ": duplicate-registration: 2 tables on the closure's own position register ";
+        expectedError.msg = genPrelude.escapeRegex "gen-merge: the option `main.lambdas.${builtins.toJSON id}' has conflicting definitions";
       };
 
     # A record written by hand into an aspect's table, off the closure's position, where the door never
@@ -862,10 +863,28 @@ in
               plainThrow
             ];
           };
-          cf = builtins.head (builtins.filter (fr: fr.coerced or false) f.r.config.aspects.main.fragments);
+          fired = f.fire s1.ctx f.r.config.aspects.main;
         in
-        builtins.deepSeq (f.fire s1.ctx (builtins.head (builtins.filter s1.isGuard (builtins.head cf.body.includes).includes))) null;
+        builtins.deepSeq (f.fire s1.ctx (builtins.head (builtins.filter s1.isGuard fired.includes))) null;
       expectedError.msg = exactly "plain condition forced";
+    };
+
+    # `../tests/module-fn-description.nix` reads the same program where `description` is not read.
+    test-two-descriptions-of-one-aspect-are-refused-by-name = {
+      expr =
+        let
+          f = s1.framework {
+            modules = [
+              g5X
+              {
+                key = "y";
+                config.aspects.main = { config, ... }: { description = "Y"; };
+              }
+            ];
+          };
+        in
+        (f.fire s1.ctx f.r.config.aspects.main).description;
+      expectedError.msg = genPrelude.escapeRegex "gen-merge: the option `main.description' has conflicting definitions";
     };
 
     # Graph facts read a carrier's plain include as a typed list, so its throwing
