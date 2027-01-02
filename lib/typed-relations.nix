@@ -346,7 +346,9 @@ let
             if isString id && (byRegId.${toReg} ? ${id}) then
               id
             else
-              throw "gen-rules.${who}: reference expects a registered entity or id_hash in '${toReg}', got ${toJSON val}";
+              throw "gen-rules.${who}: reference expects a registered entity or id_hash in '${toReg}', got ${
+                toJSON (if isAttrs id then "an attribute set" else id)
+              }";
 
           findRegOfId =
             id:

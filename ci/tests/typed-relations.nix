@@ -2645,5 +2645,57 @@ in
         ];
       };
     };
+
+    test-mutual-ref-wrong-target-refused-by-id = {
+      expr =
+        let
+          regsMutual = {
+            h = {
+              kind = kindH;
+              entries.h0 = ent "h0" { };
+            };
+            s = {
+              kind = kindS;
+              entries = {
+                a = ent "s0" {
+                  n = regsMutual.s.entries.b;
+                  h = null;
+                  env = null;
+                  want = "prod";
+                  tag = "web";
+                };
+                b = ent "s1" {
+                  n = regsMutual.s.entries.a;
+                  h = null;
+                  env = null;
+                  want = "prod";
+                  tag = "db";
+                };
+              };
+            };
+          };
+        in
+        refused
+          (genRules.typedRelationalProgram {
+            registries = regsMutual;
+            relations.ok = [ "s" ];
+            rules = [
+              {
+                name = "ok";
+                head = L "ok" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                selects = [
+                  {
+                    var = "x";
+                    selector = genSelect.attrs { h = regsMutual.s.entries.a; };
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = null;
+          }).declarations;
+      expected = true;
+    };
   };
 }
