@@ -583,11 +583,11 @@
         "gen-scope": "gen-scope_2"
       },
       "locked": {
-        "lastModified": 1798889201,
-        "narHash": "sha256-v0fldle8qIJU4DopGWUR3wphwfYEfUGCauCI42ZbHmI=",
+        "lastModified": 1798891561,
+        "narHash": "sha256-puZ6OKPJEKBPlqrNhCsI3CIi8sS1iv12zMMZwFxWfoA=",
         "owner": "sini",
         "repo": "gen-program",
-        "rev": "97614c24f3635f95b742f46f7c16006f7591d67b",
+        "rev": "094d0502c07c3ae2bf93c3314ec457a042e79469",
         "type": "github"
       },
       "original": {

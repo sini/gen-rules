@@ -1269,7 +1269,7 @@ in
               prior = null;
             }
           );
-          typeMismatchNeq = refused (
+          orderOnNonNumericRefused = refused (
             genRules.typedRelationalProgram {
               registries = regsS;
               relations = {
@@ -1283,11 +1283,12 @@ in
                   guards = [
                     {
                       left = {
-                        lit = 80;
+                        var = "x";
+                        field = "want";
                       };
-                      op = "!=";
+                      op = "<";
                       right = {
-                        lit = "80";
+                        lit = 1024;
                       };
                     }
                   ];
@@ -1330,7 +1331,7 @@ in
         right = "T";
         unknownOpEmptyReg = true;
         refFieldInGuard = true;
-        typeMismatchNeq = true;
+        orderOnNonNumericRefused = true;
         unregisteredIdInGuard = true;
       };
     };
@@ -1683,6 +1684,314 @@ in
         atomUnregistered = true;
         twoRegsOneKindRefused = true;
         misspeltAggGroupRefused = true;
+      };
+    };
+
+    # Round-3 contract cells (R1 when + 3-pass, R3 coercedTo + list ref, R4 undefined join, R5 mixed field)
+    test-round3-when-three-pass-coerced-list-undefined-and-mixed = {
+      expr =
+        let
+          kindM = mkKind "m" {
+            refs = {
+              targets = {
+                refKind = "h";
+                type = {
+                  name = "listOf";
+                };
+              };
+            };
+            options = {
+              num = {
+                type = {
+                  name = "coercedTo";
+                  nestedTypes.finalType = {
+                    name = "int";
+                    check = builtins.isInt;
+                  };
+                };
+              };
+              mixed = {
+                type = {
+                  name = "either";
+                  check = v: builtins.isInt v || builtins.isString v;
+                };
+              };
+              tag = {
+                type = {
+                  name = "str";
+                  check = builtins.isString;
+                };
+              };
+            };
+          };
+          kindMRel = genRules.kindRelation kindM;
+          h0 = ent "h0" { };
+          regsM = {
+            m = {
+              kind = kindM;
+              entries = {
+                a = ent "m0" {
+                  num = 80;
+                  mixed = 80;
+                  tag = "web";
+                  targets = [ h0 ];
+                };
+                b = ent "m1" {
+                  num = 443;
+                  mixed = "80";
+                  tag = "db";
+                  targets = [ ];
+                };
+              };
+            };
+            h = {
+              kind = kindH;
+              entries = {
+                main = h0;
+              };
+            };
+          };
+          regsMChanged = regsM // {
+            m = {
+              kind = kindM;
+              entries = regsM.m.entries // {
+                b = ent "m1" {
+                  num = 443;
+                  mixed = "80";
+                  tag = "changed";
+                  targets = [ ];
+                };
+              };
+            };
+          };
+          p1 = genRules.typedRelationalProgram {
+            registries = regsM;
+            relations = {
+              p = [ "m" ];
+            };
+            rules = [
+              {
+                name = "p1";
+                head = L "p" [ "x" ];
+                pos = [ (L kindMRel [ "x" ]) ];
+                selects = [
+                  {
+                    var = "x";
+                    selector = genSelect.when (id: id == "m0");
+                  }
+                ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "tag";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "web";
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = false;
+            prior = null;
+          };
+          p2 = genRules.typedRelationalProgram {
+            registries = {
+              m = regsM.m;
+              h = regsM.h;
+            };
+            relations = {
+              q = [ "h" ];
+            };
+            rules = [
+              {
+                name = "q2";
+                head = L "q" [ "y" ];
+                pos = [ (L kindHRel [ "y" ]) ];
+              }
+            ];
+            complete = false;
+            prior = p1;
+          };
+          p3Changed = genRules.typedRelationalProgram {
+            registries = regsMChanged;
+            relations = {
+              r = [ "m" ];
+            };
+            rules = [
+              {
+                name = "r3";
+                head = L "r" [ "x" ];
+                pos = [ (L "p" [ "x" ]) ];
+              }
+            ];
+            complete = true;
+            prior = p2;
+          };
+          mixedProg = genRules.typedRelationalProgram {
+            registries = regsM;
+            facts = {
+              undec = {
+                signature = [ "m" ];
+                tuples = [ ];
+                undefined = [ [ "m0" ] ];
+              };
+            };
+            relations = {
+              eqHit = [ "m" ];
+              neqHit = [ "m" ];
+              undefHit = [ "m" ];
+            };
+            rules = [
+              {
+                name = "eq";
+                head = L "eqHit" [ "x" ];
+                pos = [ (L kindMRel [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "mixed";
+                    };
+                    op = "=";
+                    right = {
+                      lit = 80;
+                    };
+                  }
+                ];
+              }
+              {
+                name = "neq";
+                head = L "neqHit" [ "x" ];
+                pos = [ (L kindMRel [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "mixed";
+                    };
+                    op = "!=";
+                    right = {
+                      lit = 80;
+                    };
+                  }
+                ];
+              }
+              {
+                name = "uh";
+                head = L "undefHit" [ "x" ];
+                pos = [ (L "undec" [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "num";
+                    };
+                    op = "=";
+                    right = {
+                      lit = 80;
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = null;
+          };
+        in
+        {
+          threePassChangedRefused = refused p3Changed;
+          coercedStrRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = regsM;
+              relations = {
+                hit = [ "m" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindMRel [ "x" ]) ];
+                  selects = [
+                    {
+                      var = "x";
+                      selector = genSelect.attrs { num = "80"; };
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          listRefDisplayRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = regsM;
+              relations = {
+                hit = [ "m" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindMRel [ "x" ]) ];
+                  selects = [
+                    {
+                      var = "x";
+                      selector = genSelect.attrs { targets = [ "main" ]; };
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          mixedOrderRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = regsM;
+              relations = {
+                hit = [ "m" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindMRel [ "x" ]) ];
+                  guards = [
+                    {
+                      left = {
+                        var = "x";
+                        field = "mixed";
+                      };
+                      op = "<";
+                      right = {
+                        lit = 1024;
+                      };
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          mixedEqM0 = tv mixedProg.model (mixedProg.atom "eqHit" [ "m0" ]);
+          mixedEqM1 = tv mixedProg.model (mixedProg.atom "eqHit" [ "m1" ]);
+          mixedNeqM1 = tv mixedProg.model (mixedProg.atom "neqHit" [ "m1" ]);
+          undefPreserved = tv mixedProg.model (mixedProg.atom "undefHit" [ "m0" ]);
+        };
+      expected = {
+        threePassChangedRefused = true;
+        coercedStrRefused = true;
+        listRefDisplayRefused = true;
+        mixedOrderRefused = true;
+        mixedEqM0 = "T";
+        mixedEqM1 = "F";
+        mixedNeqM1 = "T";
+        undefPreserved = "U";
       };
     };
   };

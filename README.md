@@ -252,7 +252,11 @@ nix-unit --flake ./ci#tests 2>&1             # diagnostic: names each cell
   validates all closed keys, selector ASTs (`gen-select`), guard operands/operators (`null`
   operands evaluate to `false` for all operators; distinct non-null Nix types are refused),
   `prior` invariants, and `aggregate` groups upfront before lowering to `genProgram.relationalProgram`
-  and `genProgram.aggregate`. Exposes `{ program; model; declarations; declaredCandidates; domains; signatures; interpretation; atom; aggregate; solved; }`, where `atom` refuses undeclared relations, wrong arities, and unregistered entities.
-- **Scaling note**: a multi-variable guard whose variables are co-bound by an input `refRelation`
-  or `revRelation` literal in `pos` is `O(n)`; a multi-variable guard over a derived link with no
-  such `pos` covering literal tables over the product of the variables' registries.
+  and `genProgram.aggregate`. `aggregate` groups carry no kind (any registered entity `id_hash`, or
+  any group name with tuples, is valid; display names of registered entities are refused). Exposes
+  `{ program; model; declarations; declaredCandidates; domains; signatures; interpretation; atom; aggregate; solved; }`,
+  where `atom` refuses undeclared relations, wrong arities, and unregistered entities.
+- **Scaling note**: a multi-variable guard whose variables are joined by positive input literals in
+  `pos` (`refRelation`/`revRelation`/`facts`) is `O(n)`; two literals that share no variable form
+  a product by nature, and a guard over a derived link in the same pass tables over the product of
+  the variables' registries (derive the link in `prior` and guard it in the second pass for `O(n)`).
