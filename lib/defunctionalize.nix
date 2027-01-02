@@ -152,14 +152,23 @@ let
     override = null;
     module = null;
   };
-  # `where` names the module in the one refusal: a `require` that is no list ends an evaluation where it is joined.
+  # The modules that a module names. What is no list would end the evaluation where it is read as one.
+  namedBy =
+    where: m: k:
+    let
+      xs = m.${k} or [ ];
+    in
+    if isList xs then
+      xs
+    else
+      throw "gen-rules.defunctionalize: ${where}: `${k}` is a ${builtins.typeOf xs}, and names a list of modules; write `${k} = [ … ]`";
   partsOf =
     where: m:
     if builtins.intersectAttrs structuring m != { } then
       {
         meta = m;
         config = m.config or { };
-        imports = m.imports or [ ];
+        imports = namedBy where m "imports";
         # `require` is a name of the other form alone: in this one gen-merge refuses it
         joined = false;
       }
@@ -170,11 +179,7 @@ let
       {
         inherit config;
         meta = removeAttrs (builtins.intersectAttrs beside m) [ "require" ];
-        imports =
-          if isList (m.require or [ ]) then
-            m.require or [ ] ++ m.imports or [ ]
-          else
-            throw "gen-rules.defunctionalize: ${where}: `require` is a ${builtins.typeOf m.require}, and names a list of modules; write `require = [ … ]`";
+        imports = namedBy where m "require" ++ namedBy where m "imports";
         # modules beside settings, or by `require`
         joined = m ? require || removeAttrs config [ "meta" ] != { };
       };
