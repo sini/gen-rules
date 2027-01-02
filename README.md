@@ -242,3 +242,17 @@ nix-unit --flake ./ci#tests 2>&1             # diagnostic: names each cell
 - `lambdas` is the table `apply` interprets.
 - `abnormality` is McCarthy's `ab`, as Przymusinski states it.
 - `conditionalEdge` is the law's own term for the conditional inclusion it writes.
+
+## Typed relational programs
+
+- `kindRelation kind`, `refRelation kind field`, `revRelation kind field`: opaque tagged relation
+  constructors over a `gen-schema` kind value (`kind.refs` determines `scalar`, `listOf`/`setOf`,
+  or `attrsOf` reference extraction).
+- `typedRelationalProgram { registries; relations; rules; complete; prior; facts ?; interpretation ?; extraDeclarations ?; aggregate ?; }`:
+  validates all closed keys, selector ASTs (`gen-select`), guard operands/operators (`null`
+  operands evaluate to `false` for all operators; distinct non-null Nix types are refused),
+  `prior` invariants, and `aggregate` groups upfront before lowering to `genProgram.relationalProgram`
+  and `genProgram.aggregate`. Exposes `{ program; model; declarations; declaredCandidates; domains; signatures; interpretation; atom; aggregate; solved; }`, where `atom` refuses undeclared relations, wrong arities, and unregistered entities.
+- **Scaling note**: a multi-variable guard whose variables are co-bound by an input `refRelation`
+  or `revRelation` literal in `pos` is `O(n)`; a multi-variable guard over a derived link with no
+  such `pos` covering literal tables over the product of the variables' registries.

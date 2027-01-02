@@ -874,5 +874,816 @@ in
       );
       expected = true;
     };
+
+    # ── Gate repair cells (A: closed keys & typed operands, B: prior, C: single, B12: atom) ──
+
+    # A / B1: closed keys on rule, door, aggregate, comparison, guard, select, literal
+    test-closed-keys-refuse-misspelt-and-accept-right-twin = {
+      expr =
+        let
+          good = genRules.typedRelationalProgram {
+            registries = regsS;
+            relations = {
+              bad = [ "s" ];
+            };
+            rules = [
+              {
+                name = "r";
+                head = L "bad" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "want";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "prod";
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = null;
+          };
+        in
+        {
+          right = tv good.model (good.atom "bad" [ "s0" ]);
+          guardTypo = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                bad = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "bad" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  guard = [ ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          negsTypo = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                bad = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "bad" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  negs = [ ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          doorTypo = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                bad = [ "s" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = null;
+              interpretaton = [ ];
+            }
+          );
+          bareStringArg = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                bad = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = {
+                    rel = "bad";
+                    args = [ "x" ];
+                  };
+                  pos = [ (L kindSRel [ "x" ]) ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          kindNameInSig = refused (
+            genRules.typedRelationalProgram {
+              registries = {
+                services = {
+                  kind = kindS;
+                  entries = regsS.s.entries;
+                };
+              };
+              relations = {
+                bad = [ "s" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = null;
+            }
+          );
+          badPrior = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                bad = [ "s" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = { };
+            }
+          );
+        };
+      expected = {
+        right = "T";
+        guardTypo = true;
+        negsTypo = true;
+        doorTypo = true;
+        bareStringArg = true;
+        kindNameInSig = true;
+        badPrior = true;
+      };
+    };
+
+    # A / B5: selector AST validation (including under `not` and `parentMatches`)
+    test-selector-validation-and-right-twin = {
+      expr =
+        let
+          kindS2 =
+            let
+              m2 = genIdentity.hashIdentity "schema-kind" [ "kind" "schema" ] (
+                f: if f == "kind" then "s" else "second-schema"
+              );
+              self = {
+                kind = "s";
+                refs = { };
+                options = {
+                  want = {
+                    type = {
+                      name = "str";
+                    };
+                  };
+                };
+                __sealed = { };
+                __mint = {
+                  minted = m2;
+                };
+                __kindSelf = _: self;
+                __kindAncestors = { };
+              };
+            in
+            self;
+          rightSel = genRules.typedRelationalProgram {
+            registries = regsS;
+            relations = {
+              hit = [ "s" ];
+            };
+            rules = [
+              {
+                name = "r";
+                head = L "hit" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                selects = [
+                  {
+                    var = "x";
+                    selector = genSelect.not (genSelect.attrs { want = "staging"; });
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = null;
+          };
+        in
+        {
+          right = tv rightSel.model (rightSel.atom "hit" [ "s0" ]);
+          misspeltFieldUnderNot = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                hit = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  selects = [
+                    {
+                      var = "x";
+                      selector = genSelect.not (genSelect.attrs { teir = "staging"; });
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          kindOfSecondSameName = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                hit = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  selects = [
+                    {
+                      var = "x";
+                      selector = genSelect.kind kindS2;
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          unregisteredNode = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                hit = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  selects = [
+                    {
+                      var = "x";
+                      selector = genSelect.node kindS (ent "ghost" { });
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          parentWithoutParentField = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                hit = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  selects = [
+                    {
+                      var = "x";
+                      selector = genSelect.parentMatches (genSelect.attrs { env = "prod"; });
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+        };
+      expected = {
+        right = "T";
+        misspeltFieldUnderNot = true;
+        kindOfSecondSameName = true;
+        unregisteredNode = true;
+        parentWithoutParentField = true;
+      };
+    };
+
+    # A / B6: guard operand & operator validation (empty registry, type mismatch, ref-as-field, unregistered id)
+    test-guard-validation-and-right-twin = {
+      expr =
+        let
+          emptyRegs = {
+            s = {
+              kind = kindS;
+              entries = { };
+            };
+          };
+          right = genRules.typedRelationalProgram {
+            registries = regsS;
+            relations = {
+              hit = [ "s" ];
+            };
+            rules = [
+              {
+                name = "r";
+                head = L "hit" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                    };
+                    op = "=";
+                    right = {
+                      id = "s0";
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = null;
+          };
+        in
+        {
+          right = tv right.model (right.atom "hit" [ "s0" ]);
+          unknownOpEmptyReg = refused (
+            genRules.typedRelationalProgram {
+              registries = emptyRegs;
+              relations = {
+                hit = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  guards = [
+                    {
+                      left = {
+                        var = "x";
+                        field = "tier";
+                      };
+                      op = "~=";
+                      right = {
+                        lit = "prod";
+                      };
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          refFieldInGuard = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                hit = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  guards = [
+                    {
+                      left = {
+                        var = "x";
+                        field = "n";
+                      };
+                      op = "!=";
+                      right = {
+                        lit = "x";
+                      };
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          typeMismatchNeq = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                hit = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  guards = [
+                    {
+                      left = {
+                        lit = 80;
+                      };
+                      op = "!=";
+                      right = {
+                        lit = "80";
+                      };
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+          unregisteredIdInGuard = refused (
+            genRules.typedRelationalProgram {
+              registries = regsS;
+              relations = {
+                hit = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r";
+                  head = L "hit" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                  guards = [
+                    {
+                      left = {
+                        var = "x";
+                      };
+                      op = "!=";
+                      right = {
+                        id = "ghost";
+                      };
+                    }
+                  ];
+                }
+              ];
+              complete = true;
+              prior = null;
+            }
+          );
+        };
+      expected = {
+        right = "T";
+        unknownOpEmptyReg = true;
+        refFieldInGuard = true;
+        typeMismatchNeq = true;
+        unregisteredIdInGuard = true;
+      };
+    };
+
+    # B / B2 + B3 + B4: prior repeated rule name, changed registry refusal, guard/select on prior relation
+    test-prior-repeated-name-changed-reg-and-filter-on-prior = {
+      expr =
+        let
+          p1 = genRules.typedRelationalProgram {
+            registries = regsS;
+            relations = {
+              p = [ "s" ];
+            };
+            rules = [
+              {
+                name = "r";
+                head = L "p" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "tag";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "web";
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = false;
+            prior = null;
+          };
+          p2 = genRules.typedRelationalProgram {
+            registries = regsS;
+            relations = {
+              q = [ "s" ];
+              fromPrior = [ "s" ];
+            };
+            rules = [
+              {
+                name = "r";
+                head = L "q" [ "x" ];
+                pos = [ (L kindSRel [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "tag";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "db";
+                    };
+                  }
+                ];
+              }
+              {
+                name = "usePrior";
+                head = L "fromPrior" [ "x" ];
+                pos = [ (L "p" [ "x" ]) ];
+                guards = [
+                  {
+                    left = {
+                      var = "x";
+                      field = "tag";
+                    };
+                    op = "=";
+                    right = {
+                      lit = "web";
+                    };
+                  }
+                ];
+              }
+            ];
+            complete = true;
+            prior = p1;
+          };
+          regsChanged = {
+            s = {
+              kind = kindS;
+              entries = regsS.s.entries // {
+                extra = ent "s99" {
+                  tier = "prod";
+                  n = null;
+                  h = null;
+                };
+              };
+            };
+          };
+        in
+        {
+          qS0 = tv p2.model (p2.atom "q" [ "s0" ]);
+          qS1 = tv p2.model (p2.atom "q" [ "s1" ]);
+          fromPriorS0 = tv p2.model (p2.atom "fromPrior" [ "s0" ]);
+          changedRegRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = regsChanged;
+              relations = {
+                q = [ "s" ];
+              };
+              rules = [
+                {
+                  name = "r2";
+                  head = L "q" [ "x" ];
+                  pos = [ (L kindSRel [ "x" ]) ];
+                }
+              ];
+              complete = true;
+              prior = p1;
+            }
+          );
+        };
+      expected = {
+        qS0 = "F";
+        qS1 = "T";
+        fromPriorS0 = "T";
+        changedRegRefused = true;
+      };
+    };
+
+    # C / B7 + B8 + B9 + B11 + B12: aggregate.facts, two registries one kind, container refs, atom checks
+    test-aggregate-facts-unique-kind-containers-and-atom = {
+      expr =
+        let
+          kindTarget = mkKind "target" {
+            refs = { };
+            options = { };
+          };
+          kindHolder = mkKind "holder" {
+            refs = {
+              listR = {
+                refKind = "target";
+                type = {
+                  name = "listOf";
+                };
+              };
+              setR = {
+                refKind = "target";
+                type = {
+                  name = "setOf(declarationOf \"target\")";
+                  isSetOf = true;
+                };
+              };
+              attrsR = {
+                refKind = "target";
+                type = {
+                  name = "attrsOf";
+                };
+              };
+            };
+            options = { };
+          };
+          t0 = ent "t0" { };
+          t1 = ent "t1" { };
+          regsC = {
+            holder = {
+              kind = kindHolder;
+              entries = {
+                h0 = ent "h0" {
+                  listR = [ t0 ];
+                  setR = [ ];
+                  attrsR = {
+                    a = t1;
+                  };
+                };
+              };
+            };
+            target = {
+              kind = kindTarget;
+              entries = {
+                inherit t0 t1;
+              };
+            };
+          };
+          p1 = genRules.typedRelationalProgram {
+            registries = regsC;
+            relations = {
+              seen = [
+                "holder"
+                "target"
+              ];
+              ok = [ "holder" ];
+            };
+            rules = [
+              {
+                name = "l";
+                head = L "seen" [
+                  "x"
+                  "y"
+                ];
+                pos = [
+                  (L (genRules.refRelation kindHolder "listR") [
+                    "x"
+                    "y"
+                  ])
+                ];
+              }
+              {
+                name = "s";
+                head = L "seen" [
+                  "x"
+                  "y"
+                ];
+                pos = [
+                  (L (genRules.refRelation kindHolder "setR") [
+                    "x"
+                    "y"
+                  ])
+                ];
+              }
+              {
+                name = "a";
+                head = L "seen" [
+                  "x"
+                  "y"
+                ];
+                pos = [
+                  (L (genRules.refRelation kindHolder "attrsR") [
+                    "x"
+                    "y"
+                  ])
+                ];
+              }
+              {
+                name = "ok";
+                head = L "ok" [ "x" ];
+                pos = [ (L (genRules.kindRelation kindHolder) [ "x" ]) ];
+              }
+            ];
+            complete = true;
+            prior = null;
+            aggregate = {
+              groups = [ "h0" ];
+              tuples = [
+                {
+                  group = "h0";
+                  member = "h0";
+                  rel = "ok";
+                  args = [ "h0" ];
+                  value = 2;
+                }
+              ];
+              comparison = {
+                measure = "sum";
+                op = ">=";
+                bound = 2;
+              };
+            };
+          };
+          p2 = genRules.typedRelationalProgram {
+            registries = regsC;
+            facts = {
+              aggOk = p1.aggregate.facts "holder";
+            };
+            relations = {
+              final = [ "holder" ];
+            };
+            rules = [
+              {
+                name = "f";
+                head = L "final" [ "x" ];
+                pos = [ (L "aggOk" [ "x" ]) ];
+              }
+            ];
+            complete = true;
+            prior = null;
+          };
+        in
+        {
+          seenT0 = tv p1.model (
+            p1.atom "seen" [
+              "h0"
+              "t0"
+            ]
+          );
+          seenT1 = tv p1.model (
+            p1.atom "seen" [
+              "h0"
+              "t1"
+            ]
+          );
+          aggFedRule = tv p2.model (p2.atom "final" [ "h0" ]);
+          atomMisspelt = refused (
+            p1.atom "seenn" [
+              "h0"
+              "t0"
+            ]
+          );
+          atomWrongArity = refused (p1.atom "seen" [ "h0" ]);
+          atomUnregistered = refused (
+            p1.atom "seen" [
+              "h0"
+              "ghost"
+            ]
+          );
+          twoRegsOneKindRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = {
+                tA = {
+                  kind = kindTarget;
+                  entries = {
+                    inherit t0;
+                  };
+                };
+                tB = {
+                  kind = kindTarget;
+                  entries = {
+                    inherit t1;
+                  };
+                };
+              };
+              relations = {
+                q = [ "tA" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = null;
+            }
+          );
+          misspeltAggGroupRefused = refused (
+            genRules.typedRelationalProgram {
+              registries = regsC;
+              relations = {
+                ok = [ "holder" ];
+              };
+              rules = [ ];
+              complete = true;
+              prior = null;
+              aggregate = {
+                groups = [ "mian" ];
+                tuples = [ ];
+                comparison = {
+                  measure = "count";
+                  op = "<=";
+                  bound = 0;
+                };
+              };
+            }
+          );
+        };
+      expected = {
+        seenT0 = "T";
+        seenT1 = "T";
+        aggFedRule = "T";
+        atomMisspelt = true;
+        atomWrongArity = true;
+        atomUnregistered = true;
+        twoRegsOneKindRefused = true;
+        misspeltAggGroupRefused = true;
+      };
+    };
   };
 }

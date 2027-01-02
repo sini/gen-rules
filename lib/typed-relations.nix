@@ -14,6 +14,7 @@ let
   inherit (builtins)
     all
     attrNames
+    attrValues
     concatMap
     elem
     elemAt
@@ -24,14 +25,28 @@ let
     head
     isAttrs
     isBool
+    isFloat
+    isFunction
+    isInt
     isList
     isString
     length
     listToAttrs
+    substring
     toJSON
+    typeOf
     ;
 
   isVar = a: isAttrs a && a ? var;
+
+  closedRecord =
+    who: required: optional: val:
+    if !isAttrs val then
+      throw "gen-rules.${who}: expected an attrset, got ${typeOf val}"
+    else
+      prelude.checkOptions "gen-rules.${who}" (required ++ optional) (
+        prelude.checkRequired "gen-rules.${who}" required val
+      );
 
   # Schema kind check: carries a mint-backed mark from `gen-algebra` plus `kind`, `refs`, `options`.
   requireSchemaKind =
@@ -89,6 +104,60 @@ let
 
   relTagKey = rel: if isString rel then "s:" + rel else "a:" + toJSON rel;
 
+  # Determine container shape of a `gen-schema` `kind.refs.<field>.type` entry.
+  refContainerOf =
+    t:
+    if !isAttrs t then
+      "scalar"
+    else if (t.name or "") == "nullOr" && isAttrs (t.nestedTypes.elemType or null) then
+      refContainerOf t.nestedTypes.elemType
+    else if
+      (t.isSetOf or false) || (t.name or "") == "listOf" || (substring 0 6 (t.name or "") == "setOf(")
+    then
+      "list"
+    else if (t.name or "") == "attrsOf" || (t.name or "") == "lazyAttrsOf" then
+      "attrs"
+    else
+      "scalar";
+
+  # Option scalar type name (unwrapping `nullOr`) for static field/literal checks when known.
+  optionScalarTypeName =
+    t:
+    if !isAttrs t then
+      null
+    else if (t.name or "") == "nullOr" && isAttrs (t.nestedTypes.elemType or null) then
+      optionScalarTypeName t.nestedTypes.elemType
+    else
+      let
+        tn = t.name or "";
+      in
+      if
+        elem tn [
+          "str"
+          "int"
+          "bool"
+          "float"
+        ]
+      then
+        tn
+      else
+        null;
+
+  nixTypeMatchesOption =
+    optTypeName: v:
+    if optTypeName == null || v == null then
+      true
+    else if optTypeName == "str" then
+      isString v
+    else if optTypeName == "int" then
+      isInt v
+    else if optTypeName == "bool" then
+      isBool v
+    else if optTypeName == "float" then
+      isFloat v
+    else
+      true;
+
   indexKindRegistry =
     kName: reg:
     let
@@ -145,13 +214,24 @@ let
     else
       true;
 
+  validGuardOps = [
+    "="
+    "!="
+    "<"
+    "<="
+    ">"
+    ">="
+  ];
+
   # Comparison with `null`: `null` represents an absent optional field and is neither equal nor
   # unequal to any value; every guard operator (`=`, `!=`, `<`, `<=`, `>`, `>=`) evaluates to `false`
-  # when either operand is `null`.
+  # when either operand is `null`. Comparing two non-null values of distinct Nix types is refused.
   evalGuardOp =
     op: lv: rv:
     if lv == null || rv == null then
       false
+    else if typeOf lv != typeOf rv then
+      throw "gen-rules.typedRelationalProgram: guard operator '${op}' cannot compare ${typeOf lv} with ${typeOf rv}"
     else if op == "=" then
       lv == rv
     else if op == "!=" then
@@ -179,11 +259,12 @@ let
           "prior"
         ];
         optional = [
+          "facts"
           "interpretation"
           "extraDeclarations"
           "aggregate"
         ];
-        open = true;
+        open = false;
       }
       (
         args:
@@ -195,71 +276,329 @@ let
             complete
             prior
             ;
+          rawFacts = args.facts or { };
           interpretation = args.interpretation or [ ];
           extraDeclarations = args.extraDeclarations or [ ];
           aggSpec = args.aggregate or null;
 
-          _checkRegs =
+          # 1. Validate top-level arguments and registries (closed keys, unique kind per registry).
+          _checkTop =
             if !isAttrs registries then
               throw "gen-rules.typedRelationalProgram: `registries` must be an attrset"
             else if !isAttrs relations then
               throw "gen-rules.typedRelationalProgram: `relations` must be an attrset"
             else if !isList rules then
               throw "gen-rules.typedRelationalProgram: `rules` must be a list"
+            else if !isBool complete then
+              throw "gen-rules.typedRelationalProgram: `complete` must be a boolean"
+            else if !isList interpretation then
+              throw "gen-rules.typedRelationalProgram: `interpretation` must be a list"
+            else if !isList extraDeclarations then
+              throw "gen-rules.typedRelationalProgram: `extraDeclarations` must be a list"
             else
               all (
                 rName:
                 let
-                  reg = registries.${rName};
+                  reg =
+                    closedRecord "typedRelationalProgram registry '${rName}'"
+                      [
+                        "kind"
+                        "entries"
+                      ]
+                      [ ]
+                      registries.${rName};
                 in
-                if !isAttrs reg || !(reg ? kind) || !(reg ? entries) || !isAttrs reg.entries then
-                  throw "gen-rules.typedRelationalProgram: registry '${rName}' must have `kind` and attrset `entries`"
+                if !isAttrs reg.entries then
+                  throw "gen-rules.typedRelationalProgram: registry '${rName}'.entries must be an attrset"
                 else
                   builtins.seq (requireSchemaKind "typedRelationalProgram" reg.kind) true
               ) (attrNames registries);
 
-          regByMark = listToAttrs (
+          regMarkGroups = groupBy (x: x.mark) (
             map (rName: {
-              name = algebra.markOf registries.${rName}.kind;
-              value = rName;
-            }) (builtins.seq _checkRegs (attrNames registries))
+              inherit rName;
+              mark = algebra.markOf registries.${rName}.kind;
+            }) (builtins.seq _checkTop (attrNames registries))
           );
 
-          # Index registries lazily per registry name (only forced for registries touched by rules).
+          _checkUniqueMarks = all (
+            mark:
+            let
+              rs = map (x: x.rName) regMarkGroups.${mark};
+            in
+            if length rs > 1 then
+              throw "gen-rules.typedRelationalProgram: multiple registries ${toJSON rs} declare the same kind '${
+                registries.${head rs}.kind.kind
+              }'; pass one registry per kind"
+            else
+              true
+          ) (attrNames regMarkGroups);
+
+          regByMark = builtins.seq _checkUniqueMarks (
+            builtins.mapAttrs (_: xs: (head xs).rName) regMarkGroups
+          );
+
+          # Index registries lazily per registry name (only forced for registries touched by rules/facts/agg).
           byRegId = builtins.mapAttrs indexKindRegistry registries;
           regIds = builtins.mapAttrs (_: m: attrNames m) byRegId;
 
-          # Collect all tagged input relations (`kindRelation`, `refRelation`, `revRelation`) used in `rules`.
-          litsOfRule =
-            r:
-            (
-              if isAttrs r && r ? head && r ? pos then
-                [ r.head ] ++ r.pos ++ (r.neg or [ ])
-              else
-                throw "gen-rules.typedRelationalProgram: each rule must have `name`, `head`, `pos`"
-            );
+          # Map registered entity id_hash -> registry name across declared registries (for guard `{ id }`).
+          findRegOfId =
+            id:
+            let
+              matches = filter (rName: byRegId.${rName} ? ${id}) (attrNames registries);
+            in
+            if matches == [ ] then
+              null
+            else if length matches > 1 then
+              throw "gen-rules.typedRelationalProgram: entity '${id}' appears in multiple registries ${toJSON matches}"
+            else
+              head matches;
 
-          allLits = concatMap litsOfRule rules;
+          # 2. Validate `relations` signatures against declared registries.
+          _checkRelations = all (
+            name:
+            let
+              sig = relations.${name};
+            in
+            if !isString name || name == "" then
+              throw "gen-rules.typedRelationalProgram: derived relation name must be a non-empty string"
+            else if !isList sig then
+              throw "gen-rules.typedRelationalProgram: relation '${name}' signature must be a list of registry names, got ${typeOf sig}"
+            else
+              all (
+                d:
+                if isString d && (registries ? ${d}) then
+                  true
+                else
+                  throw "gen-rules.typedRelationalProgram: relation '${name}' references unknown registry '${toString d}' (available: ${toJSON (attrNames registries)})"
+              ) sig
+          ) (attrNames relations);
+
+          # 3. Validate `facts` (including `agg.facts <reg>`) against declared registries.
+          normalizedFacts =
+            let
+              checkFactSpec =
+                relName: spec:
+                let
+                  _relOk =
+                    if isString relName && relName != "" then
+                      true
+                    else
+                      throw "gen-rules.typedRelationalProgram: fact relation name must be a non-empty string";
+                  _rec =
+                    closedRecord "typedRelationalProgram fact '${toString relName}'"
+                      [
+                        "signature"
+                        "tuples"
+                      ]
+                      [ "undefined" ]
+                      spec;
+                  sig = _rec.signature;
+                  tuples = _rec.tuples;
+                  undefined = _rec.undefined or [ ];
+                  _sigOk =
+                    if !isList sig then
+                      throw "gen-rules.typedRelationalProgram: fact relation '${relName}' `signature` must be a list"
+                    else
+                      all (
+                        d:
+                        if isString d && (registries ? ${d}) then
+                          true
+                        else
+                          throw "gen-rules.typedRelationalProgram: fact relation '${relName}' references unknown registry '${toString d}'"
+                      ) sig;
+                  arity = builtins.seq _sigOk (length sig);
+                  checkTupleList =
+                    fieldName: xs:
+                    if !isList xs then
+                      throw "gen-rules.typedRelationalProgram: fact relation '${relName}' `${fieldName}` must be a list"
+                    else
+                      all (
+                        t:
+                        if !isList t || length t != arity then
+                          throw "gen-rules.typedRelationalProgram: fact relation '${relName}' tuple ${toJSON t} has wrong arity (expected ${toString arity})"
+                        else
+                          all (
+                            i:
+                            let
+                              id = elemAt t i;
+                              regName = elemAt sig i;
+                            in
+                            if isString id && (byRegId.${regName} ? ${id}) then
+                              true
+                            else
+                              throw "gen-rules.typedRelationalProgram: fact relation '${relName}' tuple element ${toJSON id} is not a registered entity in '${regName}'"
+                          ) (genList (i: i) arity)
+                      ) xs;
+                in
+                builtins.seq (_relOk && checkTupleList "tuples" tuples && checkTupleList "undefined" undefined) {
+                  relation = relName;
+                  signature = sig;
+                  inherit tuples undefined;
+                };
+            in
+            if isAttrs rawFacts then
+              map (n: checkFactSpec n rawFacts.${n}) (attrNames rawFacts)
+            else if isList rawFacts then
+              map (
+                f:
+                let
+                  _f =
+                    closedRecord "typedRelationalProgram fact"
+                      [
+                        "relation"
+                        "signature"
+                        "tuples"
+                      ]
+                      [ "undefined" ]
+                      f;
+                in
+                checkFactSpec _f.relation (removeAttrs _f [ "relation" ])
+              ) rawFacts
+            else
+              throw "gen-rules.typedRelationalProgram: `facts` must be an attrset or a list, got ${typeOf rawFacts}";
+
+          factSigByKey = listToAttrs (
+            map (f: {
+              name = relTagKey f.relation;
+              value = f.signature;
+            }) normalizedFacts
+          );
+
+          # 4. Validate `prior` (`null`, `typedRelationalProgram` result, or `gen-program.relationalProgram` result).
+          _checkPrior =
+            if prior == null then
+              true
+            else if isAttrs prior && (prior ? _typedMeta || prior ? _relationalMeta) then
+              true
+            else
+              throw "gen-rules.typedRelationalProgram: `prior` must be `null`, a `typedRelationalProgram` result, or a `relationalProgram` result";
+
+          priorIsTyped = builtins.seq _checkPrior (prior != null && prior ? _typedMeta);
+          priorSolved =
+            if prior == null then
+              null
+            else if priorIsTyped then
+              prior.solved
+            else
+              prior;
+          priorPassIndex = if priorIsTyped then prior._typedMeta.passIndex else -1;
+          passIndex = priorPassIndex + 1;
+
+          priorDerivedRels =
+            if prior == null then
+              { }
+            else if priorIsTyped then
+              prior._typedMeta.derivedRels
+            else
+              listToAttrs (
+                map (name: {
+                  name = relTagKey name;
+                  value = prior.signatures.${name};
+                }) (attrNames prior.signatures)
+              );
+
+          priorInputTuples = if priorIsTyped then prior._typedMeta.inputTuples else { };
+
+          # 5. Collect and validate all tagged input relations (`kindRelation`, `refRelation`, `revRelation`).
+          checkTaggedRelShape =
+            who: rel:
+            let
+              _r =
+                if !isAttrs rel then
+                  throw "gen-rules.${who}: relation must be a string or a tagged relation"
+                else
+                  closedRecord who [ "tag" "kind" "mark" ] [ "field" ] rel;
+            in
+            if _r.tag == "kind" then
+              closedRecord who [ "tag" "kind" "mark" ] [ ] _r
+            else if _r.tag == "ref" || _r.tag == "rev" then
+              closedRecord who [ "tag" "kind" "mark" "field" ] [ ] _r
+            else
+              throw "gen-rules.${who}: unknown tagged relation tag '${toString _r.tag}'";
+
+          rawLitsOfRule =
+            r:
+            let
+              _r =
+                closedRecord "typedRelationalProgram rule"
+                  [
+                    "name"
+                    "head"
+                    "pos"
+                  ]
+                  [
+                    "neg"
+                    "guards"
+                    "selects"
+                  ]
+                  r;
+              _nameOk =
+                if isString _r.name && _r.name != "" then
+                  true
+                else
+                  throw "gen-rules.typedRelationalProgram: rule `name` must be a non-empty string";
+              _posOk =
+                if isList _r.pos then
+                  true
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${_r.name}' `pos` must be a list";
+              _negOk =
+                if isList (_r.neg or [ ]) then
+                  true
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${_r.name}' `neg` must be a list";
+              _head =
+                closedRecord "typedRelationalProgram rule '${_r.name}' head"
+                  [
+                    "rel"
+                    "args"
+                  ]
+                  [
+                    "label"
+                    "promote"
+                  ]
+                  _r.head;
+              _body = map (
+                l:
+                closedRecord "typedRelationalProgram rule '${_r.name}' literal"
+                  [
+                    "rel"
+                    "args"
+                  ]
+                  [ ]
+                  l
+              ) (_r.pos ++ (_r.neg or [ ]));
+            in
+            builtins.seq (_nameOk && _posOk && _negOk) ([ _head ] ++ _body);
+
+          allLits = concatMap rawLitsOfRule (builtins.seq (_checkRelations && _checkUniqueMarks) rules);
 
           inputRelEntries =
             let
-              taggedLits = filter (l: isAttrs (l.rel or null)) allLits;
-              keyed = map (l: {
-                key = relTagKey l.rel;
-                rel = l.rel;
-              }) taggedLits;
+              taggedLits = filter (l: isAttrs l.rel) allLits;
+              keyed = map (
+                l:
+                let
+                  _ = checkTaggedRelShape "typedRelationalProgram" l.rel;
+                in
+                {
+                  key = relTagKey l.rel;
+                  rel = l.rel;
+                }
+              ) taggedLits;
               grouped = groupBy (x: x.key) keyed;
             in
             map (k: (head grouped.${k}).rel) (attrNames grouped);
 
-          # Map each tagged input relation to its signature (registry names) & validate against schemas.
           inputRelSpec =
             rel:
             let
-              tag = rel.tag or null;
-              mark = rel.mark or null;
+              tag = rel.tag;
+              mark = rel.mark;
               fromReg =
-                if mark != null && (regByMark ? ${mark}) then
+                if isString mark && (regByMark ? ${mark}) then
                   regByMark.${mark}
                 else
                   throw "gen-rules.typedRelationalProgram: relation ${toJSON rel} does not match any declared registry kind";
@@ -269,15 +608,15 @@ let
                 inherit rel fromReg;
                 sig = [ fromReg ];
               }
-            else if tag == "ref" || tag == "rev" then
+            else
               let
-                field = rel.field or "";
+                field = rel.field;
                 fromKind = registries.${fromReg}.kind;
                 refInfo =
-                  if fromKind.refs ? ${field} then
+                  if isString field && (fromKind.refs ? ${field}) then
                     fromKind.refs.${field}
                   else
-                    throw "gen-rules.typedRelationalProgram: kind '${fromKind.kind}' has no reference field '${field}'";
+                    throw "gen-rules.typedRelationalProgram: kind '${fromKind.kind}' has no reference field '${toString field}'";
                 targetKindName = refInfo.refKind or null;
                 matchingToRegs = filter (rName: registries.${rName}.kind.kind == targetKindName) (
                   attrNames registries
@@ -307,9 +646,7 @@ let
                       toReg
                       fromReg
                     ];
-              }
-            else
-              throw "gen-rules.typedRelationalProgram: unknown tagged relation ${toJSON rel}";
+              };
 
           inputSpecs = map inputRelSpec inputRelEntries;
           inputSigByKey = listToAttrs (
@@ -319,16 +656,9 @@ let
             }) inputSpecs
           );
 
-          priorDerivedRels =
-            if prior == null then
-              { }
-            else if isAttrs prior && prior ? _typedMeta then
-              prior._typedMeta.derivedRels
-            else
-              throw "gen-rules.typedRelationalProgram: `prior` must be `null` or a previous `typedRelationalProgram` result";
-
           allSigs =
-            builtins.mapAttrs (_: sig: sig) priorDerivedRels
+            priorDerivedRels
+            // factSigByKey
             // inputSigByKey
             // listToAttrs (
               map (name: {
@@ -337,20 +667,112 @@ let
               }) (attrNames relations)
             );
 
-          # Static rule validation: refuse input-relation heads, unbound vars in head/neg/selects/guards,
-          # and undeclared guard option fields.
+          # 6. Validate `gen-select` selector ASTs against target registry kind & entities.
+          validateSelector =
+            ruleName: regName: regKind: parentInfo: sel:
+            if !isAttrs sel || !(sel ? __sel) then
+              throw "gen-rules.typedRelationalProgram: rule '${ruleName}' select must be a `gen-select` selector"
+            else
+              let
+                tag = sel.__sel;
+              in
+              if tag == "star" then
+                true
+              else if tag == "attrs" then
+                if !isAttrs (sel.a or null) then
+                  throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.attrs` requires an attrset"
+                else
+                  all (
+                    k:
+                    if !(regKind.options ? ${k}) then
+                      throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector references undeclared field '${k}' on kind '${regKind.kind}'"
+                    else
+                      let
+                        optType = optionScalarTypeName (regKind.options.${k}.type or null);
+                        val = sel.a.${k};
+                      in
+                      if nixTypeMatchesOption optType val then
+                        true
+                      else
+                        throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector field '${k}' on kind '${regKind.kind}' expects ${optType}, got ${typeOf val}"
+                  ) (attrNames sel.a)
+              else if tag == "kind" || tag == "subkind" then
+                if (sel.identity or null) == algebra.markOf regKind then
+                  true
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${ruleName}' selector `sel.${tag}` does not match kind '${regKind.kind}' of registry '${regName}'"
+              else if tag == "entity" then
+                let
+                  sk = sel.kind or null;
+                  id = sel.id_hash or null;
+                in
+                if !isAttrs sk || !(algebra.hasMark sk) || algebra.markOf sk != algebra.markOf regKind then
+                  throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.node` does not match kind '${regKind.kind}' of registry '${regName}'"
+                else if !isString id || !(byRegId.${regName} ? ${id}) then
+                  throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.node` references unregistered entity '${toString id}' in registry '${regName}'"
+                else
+                  true
+              else if tag == "and" || tag == "any" then
+                if !isList (sel.selectors or null) then
+                  throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.${tag}` expects a list of selectors"
+                else
+                  all (validateSelector ruleName regName regKind parentInfo) sel.selectors
+              else if tag == "not" || tag == "has" || tag == "within" then
+                validateSelector ruleName regName regKind parentInfo (sel.selector or null)
+              else if tag == "parentMatches" then
+                if parentInfo == null then
+                  throw "gen-rules.typedRelationalProgram: rule '${ruleName}' `sel.parentMatches` requires `parentVar` and `parentField` on the select entry"
+                else
+                  validateSelector ruleName parentInfo.regName parentInfo.regKind null (sel.selector or null)
+              else if tag == "containedAs" then
+                isString (sel.label or null)
+              else if tag == "when" then
+                isFunction (sel.fn or null) || (isAttrs (sel.fn or null) && sel.fn ? __functor)
+              else
+                throw "gen-rules.typedRelationalProgram: rule '${ruleName}' unsupported selector tag '${toString tag}'";
+
+          # 7. Validate every rule, literal, arg, select, and guard upfront (independent of firing).
           checkTypedRule =
             r:
             let
+              _ = rawLitsOfRule r;
               _headNotInput =
-                if isAttrs (r.head.rel or null) then
+                if isAttrs r.head.rel then
                   throw "gen-rules.typedRelationalProgram: rule '${r.name}' cannot have input relation ${toJSON r.head.rel} as its head"
+                else if !(relations ? ${r.head.rel}) then
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' head targets undeclared or frozen relation ${toJSON r.head.rel}"
                 else
                   true;
+
+              checkArgShape =
+                posLabel: a:
+                if isVar a then
+                  let
+                    _a = closedRecord "typedRelationalProgram rule '${r.name}' ${posLabel} var" [ "var" ] [ ] a;
+                  in
+                  if isString _a.var && _a.var != "" then
+                    _a
+                  else
+                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' ${posLabel} `var` must be a non-empty string"
+                else if isAttrs a && a ? id then
+                  let
+                    _a = closedRecord "typedRelationalProgram rule '${r.name}' ${posLabel} id" [ "id" ] [ ] a;
+                  in
+                  if isString _a.id && _a.id != "" then
+                    _a
+                  else
+                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' ${posLabel} `id` must be a non-empty string"
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' ${posLabel} literal arg must be `{ var }` or `{ id }`, got ${typeOf a}";
+
               checkLit =
                 posLabel: lit:
                 let
-                  rk = relTagKey lit.rel;
+                  rk =
+                    if isString lit.rel || isAttrs lit.rel then
+                      relTagKey lit.rel
+                    else
+                      throw "gen-rules.typedRelationalProgram: rule '${r.name}' ${posLabel} relation must be a string or tagged relation";
                 in
                 if !(allSigs ? ${rk}) then
                   throw "gen-rules.typedRelationalProgram: rule '${r.name}' ${posLabel} references unknown relation ${toJSON lit.rel}"
@@ -364,7 +786,7 @@ let
                     concatMap (
                       i:
                       let
-                        a = elemAt lit.args i;
+                        a = checkArgShape posLabel (elemAt lit.args i);
                         regName = elemAt sig i;
                       in
                       if isVar a then
@@ -374,19 +796,16 @@ let
                             inherit regName;
                           }
                         ]
-                      else
+                      else if byRegId.${regName} ? ${a.id} then
                         [ ]
+                      else
+                        throw "gen-rules.typedRelationalProgram: rule '${r.name}' ${posLabel} entity '${a.id}' is not registered in '${regName}'"
                     ) (genList (i: i) (length sig));
+
               posBindings = builtins.seq _headNotInput (concatMap (checkLit "pos") r.pos);
               headBindings = checkLit "head" r.head;
               negBindings = concatMap (checkLit "neg") (r.neg or [ ]);
               posVarSet = prelude.genAttrs (map (b: b.var) posBindings) (_: true);
-
-              unsafeSel = filter (s: !(posVarSet ? ${s.var})) (r.selects or [ ]);
-              unsafeGuard = filter (
-                g:
-                (isVar g.left && !(posVarSet ? ${g.left.var})) || (isVar g.right && !(posVarSet ? ${g.right.var}))
-              ) (r.guards or [ ]);
 
               byVar = groupBy (b: b.var) (posBindings ++ headBindings ++ negBindings);
               varRegs = builtins.mapAttrs (
@@ -400,73 +819,251 @@ let
                   head rs
               ) byVar;
 
-              checkGuardField =
+              sels =
+                let
+                  xs = r.selects or [ ];
+                in
+                if isList xs then
+                  xs
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' `selects` must be a list";
+
+              _checkSelects = all (
+                s:
+                let
+                  _s =
+                    closedRecord "typedRelationalProgram rule '${r.name}' select"
+                      [
+                        "var"
+                        "selector"
+                      ]
+                      [
+                        "parentVar"
+                        "parentField"
+                      ]
+                      s;
+                  _varOk =
+                    if isString _s.var && (posVarSet ? ${_s.var}) then
+                      true
+                    else
+                      throw "gen-rules.typedRelationalProgram: rule '${r.name}' has unbound select variable '${toString _s.var}'";
+                  regName = builtins.seq _varOk varRegs.${_s.var};
+                  regKind = registries.${regName}.kind;
+                  hasPv = _s ? parentVar;
+                  hasPf = _s ? parentField;
+                  parentInfo =
+                    if !hasPv && !hasPf then
+                      null
+                    else if !(hasPv && hasPf) then
+                      throw "gen-rules.typedRelationalProgram: rule '${r.name}' select must provide both `parentVar` and `parentField` together"
+                    else if !isString _s.parentVar || !(posVarSet ? ${_s.parentVar}) then
+                      throw "gen-rules.typedRelationalProgram: rule '${r.name}' select `parentVar` '${toString _s.parentVar}' is unbound"
+                    else if !isString _s.parentField || !(regKind.refs ? ${_s.parentField}) then
+                      throw "gen-rules.typedRelationalProgram: rule '${r.name}' select `parentField` '${toString _s.parentField}' is not a reference field on kind '${regKind.kind}'"
+                    else
+                      let
+                        pRegName = varRegs.${_s.parentVar};
+                        pRegKind = registries.${pRegName}.kind;
+                        expectedKind = regKind.refs.${_s.parentField}.refKind or null;
+                      in
+                      if pRegKind.kind != expectedKind then
+                        throw "gen-rules.typedRelationalProgram: rule '${r.name}' select `parentField` '${_s.parentField}' targets kind '${toString expectedKind}', but `parentVar` '${_s.parentVar}' has kind '${pRegKind.kind}'"
+                      else
+                        {
+                          regName = pRegName;
+                          regKind = pRegKind;
+                        };
+                in
+                validateSelector r.name regName regKind parentInfo _s.selector
+              ) sels;
+
+              guards =
+                let
+                  xs = r.guards or [ ];
+                in
+                if isList xs then
+                  xs
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' `guards` must be a list";
+
+              classifyOperand =
                 opnd:
-                if isAttrs opnd && opnd ? var && opnd ? field then
+                if !isAttrs opnd then
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard operand must be an attrset (`{ var; field?; }`, `{ id; }`, or `{ lit; }`), got ${typeOf opnd}"
+                else if opnd ? var && opnd ? field then
                   let
-                    regName = varRegs.${opnd.var};
+                    _o =
+                      closedRecord "typedRelationalProgram rule '${r.name}' guard operand"
+                        [
+                          "var"
+                          "field"
+                        ]
+                        [ ]
+                        opnd;
+                    _vOk =
+                      if isString _o.var && (posVarSet ? ${_o.var}) then
+                        true
+                      else
+                        throw "gen-rules.typedRelationalProgram: rule '${r.name}' has unbound guard variable '${toString _o.var}'";
+                    regName = builtins.seq _vOk varRegs.${_o.var};
                     k = registries.${regName}.kind;
                   in
-                  if k.options ? ${opnd.field} then
+                  if !isString _o.field || _o.field == "" then
+                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard `field` must be a non-empty string"
+                  else if k.refs ? ${_o.field} then
+                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard cannot compare reference field '${_o.field}' on kind '${k.kind}' as a scalar option"
+                  else if !(k.options ? ${_o.field}) then
+                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard references undeclared field '${_o.field}' on kind '${k.kind}'"
+                  else
+                    {
+                      kind = "field";
+                      optType = optionScalarTypeName (k.options.${_o.field}.type or null);
+                    }
+                else if opnd ? var then
+                  let
+                    _o = closedRecord "typedRelationalProgram rule '${r.name}' guard operand" [ "var" ] [ ] opnd;
+                    _vOk =
+                      if isString _o.var && (posVarSet ? ${_o.var}) then
+                        true
+                      else
+                        throw "gen-rules.typedRelationalProgram: rule '${r.name}' has unbound guard variable '${toString _o.var}'";
+                  in
+                  {
+                    kind = "entity";
+                    regName = builtins.seq _vOk varRegs.${_o.var};
+                  }
+                else if opnd ? id then
+                  let
+                    _o = closedRecord "typedRelationalProgram rule '${r.name}' guard operand" [ "id" ] [ ] opnd;
+                    regName =
+                      if isString _o.id && _o.id != "" then
+                        findRegOfId _o.id
+                      else
+                        throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard `id` must be a non-empty string";
+                  in
+                  if regName == null then
+                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard entity '${_o.id}' is not a registered `id_hash` in any registry"
+                  else
+                    {
+                      kind = "entity";
+                      inherit regName;
+                    }
+                else if opnd ? lit then
+                  let
+                    _o = closedRecord "typedRelationalProgram rule '${r.name}' guard operand" [ "lit" ] [ ] opnd;
+                    v = _o.lit;
+                  in
+                  if v == null || isString v || isInt v || isBool v || isFloat v then
+                    {
+                      kind = "lit";
+                      val = v;
+                    }
+                  else
+                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard `lit` must be a scalar (string, int, bool, float, or null), got ${typeOf v}"
+                else
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard operand must carry `var`, `id`, or `lit`";
+
+              _checkGuards = all (
+                g:
+                let
+                  _g =
+                    closedRecord "typedRelationalProgram rule '${r.name}' guard"
+                      [
+                        "left"
+                        "op"
+                        "right"
+                      ]
+                      [ ]
+                      g;
+                  _opOk =
+                    if isString _g.op && elem _g.op validGuardOps then
+                      true
+                    else
+                      throw "gen-rules.typedRelationalProgram: rule '${r.name}' unsupported guard operator '${toString _g.op}'";
+                  lc = builtins.seq _opOk (classifyOperand _g.left);
+                  rc = classifyOperand _g.right;
+                in
+                if lc.kind == "entity" && rc.kind == "entity" then
+                  if lc.regName == rc.regName then
                     true
                   else
-                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard references undeclared field '${opnd.field}' on kind '${k.kind}'"
+                    throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard compares entities of different registries '${lc.regName}' and '${rc.regName}'"
+                else if
+                  (lc.kind == "entity" && rc.kind != "entity") || (rc.kind == "entity" && lc.kind != "entity")
+                then
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard cannot compare an entity with a scalar field/literal"
+                else if lc.kind == "field" && rc.kind == "lit" && !(nixTypeMatchesOption lc.optType rc.val) then
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard compares ${lc.optType} field with ${typeOf rc.val}"
+                else if rc.kind == "field" && lc.kind == "lit" && !(nixTypeMatchesOption rc.optType lc.val) then
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard compares ${rc.optType} field with ${typeOf lc.val}"
+                else if
+                  lc.kind == "field"
+                  && rc.kind == "field"
+                  && lc.optType != null
+                  && rc.optType != null
+                  && lc.optType != rc.optType
+                then
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard compares ${lc.optType} field with ${rc.optType} field"
+                else if
+                  lc.kind == "lit"
+                  && rc.kind == "lit"
+                  && lc.val != null
+                  && rc.val != null
+                  && typeOf lc.val != typeOf rc.val
+                then
+                  throw "gen-rules.typedRelationalProgram: rule '${r.name}' guard cannot compare ${typeOf lc.val} with ${typeOf rc.val}"
                 else
-                  true;
-              _guardsOk = all (g: checkGuardField g.left && checkGuardField g.right) (r.guards or [ ]);
+                  true
+              ) guards;
             in
-            if unsafeSel != [ ] then
-              throw "gen-rules.typedRelationalProgram: rule '${r.name}' has unbound select variable(s) ${
-                toJSON (map (s: s.var) unsafeSel)
-              }"
-            else if unsafeGuard != [ ] then
-              throw "gen-rules.typedRelationalProgram: rule '${r.name}' has unbound guard variable(s)"
-            else
-              builtins.seq _guardsOk (r // { inherit varRegs; });
+            builtins.seq (_checkSelects && _checkGuards) (r // { inherit varRegs; });
 
           checkedRules = map checkTypedRule rules;
 
           usedRegs = prelude.unique (
-            concatMap (s: s.sig) inputSpecs ++ concatMap (name: relations.${name}) (attrNames relations)
+            concatMap (s: s.sig) inputSpecs
+            ++ concatMap (f: f.signature) normalizedFacts
+            ++ concatMap (name: relations.${name}) (attrNames relations)
           );
           _crossDisjoint = checkCrossKindDisjoint usedRegs byRegId;
 
-          # Build gen-select contexts lazily per used registry.
+          # Build gen-select contexts lazily per (regName, parentField).
+          mkSelectCtx =
+            rName: pf:
+            let
+              reg = registries.${rName};
+              m = byRegId.${rName};
+              ids = regIds.${rName};
+            in
+            select.adapters.registry.mkContext {
+              nodes = ids;
+              data = id: m.${id};
+              inherit (reg) kind;
+              parent =
+                id:
+                if pf == null then
+                  null
+                else
+                  let
+                    p = m.${id}.${pf} or null;
+                  in
+                  if p == null then null else p.id_hash;
+            };
+
           selectCtxByReg = listToAttrs (
-            map (
-              rName:
-              let
-                reg = registries.${rName};
-                m = byRegId.${rName};
-                ids = regIds.${rName};
-                pf = reg.parentField or null;
-              in
-              {
-                name = rName;
-                value = select.adapters.registry.mkContext {
-                  nodes = ids;
-                  data = id: m.${id};
-                  inherit (reg) kind;
-                  parent =
-                    id:
-                    if pf == null then
-                      null
-                    else
-                      let
-                        p = m.${id}.${pf} or null;
-                      in
-                      if p == null then null else p.id_hash;
-                };
-              }
-            ) usedRegs
+            map (rName: {
+              name = rName;
+              value = mkSelectCtx rName null;
+            }) usedRegs
           );
 
+          # Materialize input relations (`kind`, `ref`, `rev`) from registries, honoring `kind.refs.<field>.type`.
           extractRefPairs =
             s:
             let
               fromMap = byRegId.${s.fromReg};
               toMap = byRegId.${s.toReg};
-              multi = (s.refInfo.multi or false) || (s.refInfo.list or false);
+              container = refContainerOf (s.refInfo.type or null);
               checkOne =
                 srcId: target:
                 if !(isAttrs target && isString (target.id_hash or null)) then
@@ -491,22 +1088,25 @@ let
               in
               if raw == null then
                 [ ]
-              else if multi then
+              else if container == "list" then
                 if isList raw then
                   map (checkOne srcId) raw
                 else
-                  throw "gen-rules.typedRelationalProgram: multi ref '${s.fromReg}.${s.field}' on '${srcId}' expected a list, got ${builtins.typeOf raw}"
+                  throw "gen-rules.typedRelationalProgram: list/set ref '${s.fromReg}.${s.field}' on '${srcId}' expected a list, got ${typeOf raw}"
+              else if container == "attrs" then
+                if isAttrs raw && !(raw ? id_hash) then
+                  map (checkOne srcId) (attrValues raw)
+                else
+                  throw "gen-rules.typedRelationalProgram: attrsOf ref '${s.fromReg}.${s.field}' on '${srcId}' expected an attrset of instances, got ${typeOf raw}"
               else
                 [ (checkOne srcId raw) ]
             ) regIds.${s.fromReg};
 
-          # Materialize input relations + compiled selector/guard tables as plain facts for gen-program.
           inputFacts = map (
             s:
             if s.rel.tag == "kind" then
               {
                 relation = s.rel;
-                inherit (s) sig;
                 signature = s.sig;
                 tuples = map (id: [ id ]) regIds.${s.fromReg};
               }
@@ -527,6 +1127,20 @@ let
               }
           ) inputSpecs;
 
+          # Check B3: if an input relation was already frozen in `prior`, refuse if its tuples changed.
+          _checkPriorInputUnchanged = all (
+            f:
+            let
+              rk = relTagKey f.relation;
+            in
+            if !(priorInputTuples ? ${rk}) then
+              true
+            else if priorInputTuples.${rk} == f.tuples then
+              true
+            else
+              throw "gen-rules.typedRelationalProgram: registry/reference '${toJSON f.relation}' changed since `prior` (cannot re-seed frozen `prior` relation)"
+          ) inputFacts;
+
           inputFactsByKey = listToAttrs (
             map (f: {
               name = relTagKey f.relation;
@@ -535,6 +1149,7 @@ let
           );
 
           # Lower `selects` and `guards` on each rule into finite plain-data fact relations.
+          # Keyed with `passIndex` so repeated rule names across `prior` passes never collide (B2).
           lowerRuleFilters =
             r:
             let
@@ -545,9 +1160,10 @@ let
                 let
                   s = elemAt sels i;
                   regName = r.varRegs.${s.var};
-                  ctx = selectCtxByReg.${regName};
+                  ctx = if s ? parentField then mkSelectCtx regName s.parentField else selectCtxByReg.${regName};
                   rel = {
                     tag = "selectFilter";
+                    pass = passIndex;
                     rule = r.name;
                     index = i;
                   };
@@ -638,6 +1254,7 @@ let
                   sig = map (v: r.varRegs.${v}) vars;
                   rel = {
                     tag = "guardFilter";
+                    pass = passIndex;
                     rule = r.name;
                     index = i;
                   };
@@ -670,15 +1287,14 @@ let
 
           lowered = map lowerRuleFilters checkedRules;
 
-          # Prior facts + lowered filter facts + input facts (skipping any prior-frozen input facts).
-          priorFactKeys = if prior == null then { } else prior._typedMeta.factKeys;
-          allCurrentFacts = builtins.seq _crossDisjoint (
-            filter (f: !(priorFactKeys ? ${relTagKey f.relation})) (
+          allCurrentFacts = builtins.seq (_crossDisjoint && _checkPriorInputUnchanged) (
+            normalizedFacts
+            ++ filter (f: !(priorInputTuples ? ${relTagKey f.relation})) (
               map (f: {
                 inherit (f) relation signature tuples;
               }) inputFacts
-              ++ concatMap (x: x.facts) lowered
             )
+            ++ concatMap (x: x.facts) lowered
           );
 
           domains = listToAttrs (
@@ -696,32 +1312,107 @@ let
               interpretation
               extraDeclarations
               ;
-            prior = if prior == null then null else prior.solved;
+            prior = priorSolved;
             facts = allCurrentFacts;
             rules = map (x: x.rule) lowered;
           };
 
+          # 8. Validate `aggregate` upfront (closed keys, B7 groups, tuple rel/args).
           aggResult =
             if aggSpec == null then
               null
             else
               let
-                _aggAttr =
-                  if isAttrs aggSpec && isList (aggSpec.groups or null) && isList (aggSpec.tuples or null) then
+                _aggRec =
+                  closedRecord "typedRelationalProgram aggregate"
+                    [
+                      "groups"
+                      "tuples"
+                    ]
+                    [ "comparison" ]
+                    aggSpec;
+                _groupsOk =
+                  if isList _aggRec.groups then
                     true
                   else
-                    throw "gen-rules.typedRelationalProgram: `aggregate` must be `{ groups; tuples; comparison ? null; }`";
+                    throw "gen-rules.typedRelationalProgram: `aggregate.groups` must be a list";
+                _tuplesOk =
+                  if isList _aggRec.tuples then
+                    map (
+                      t:
+                      let
+                        _t =
+                          closedRecord "typedRelationalProgram aggregate tuple"
+                            [
+                              "group"
+                              "member"
+                              "value"
+                            ]
+                            [
+                              "rel"
+                              "args"
+                              "atom"
+                            ]
+                            t;
+                      in
+                      if _t ? rel then
+                        let
+                          rk = relTagKey _t.rel;
+                          sig =
+                            if allSigs ? ${rk} then
+                              allSigs.${rk}
+                            else
+                              throw "gen-rules.typedRelationalProgram: aggregate tuple references unknown relation ${toJSON _t.rel}";
+                        in
+                        if !isList (_t.args or null) || length _t.args != length sig then
+                          throw "gen-rules.typedRelationalProgram: aggregate tuple applies ${toJSON _t.rel} to ${
+                            toString (length (_t.args or [ ]))
+                          } arg(s), expected ${toString (length sig)}"
+                        else if
+                          !all (
+                            i:
+                            let
+                              id = elemAt _t.args i;
+                              regName = elemAt sig i;
+                            in
+                            isString id && (byRegId.${regName} ? ${id})
+                          ) (genList (i: i) (length sig))
+                        then
+                          throw "gen-rules.typedRelationalProgram: aggregate tuple ${toJSON _t.args} contains an unregistered entity for ${toJSON _t.rel}"
+                        else
+                          true
+                      else
+                        true
+                    ) _aggRec.tuples
+                  else
+                    throw "gen-rules.typedRelationalProgram: `aggregate.tuples` must be a list";
+                _cmpOk =
+                  if (_aggRec.comparison or null) == null then
+                    true
+                  else
+                    builtins.seq (closedRecord "typedRelationalProgram aggregate comparison"
+                      [
+                        "measure"
+                        "op"
+                        "bound"
+                      ]
+                      [ ]
+                      _aggRec.comparison
+                    ) true;
                 allDisplayKeys = prelude.genAttrs (concatMap (rName: attrNames registries.${rName}.entries) (
                   attrNames registries
                 )) (_: true);
                 allKnownIds = prelude.genAttrs (concatMap (rName: regIds.${rName}) usedRegs) (_: true);
+                tupleGroups = prelude.genAttrs (map (t: t.group) (builtins.seq _tuplesOk _aggRec.tuples)) (_: true);
                 _checkGroupIds = all (
                   g:
                   if isString g && (allDisplayKeys ? ${g}) && !(allKnownIds ? ${g}) then
                     throw "gen-rules.typedRelationalProgram: aggregate group '${g}' is a registry display name, not a typed entity `id_hash`"
+                  else if !isString g || g == "" || (!(allKnownIds ? ${g}) && !(tupleGroups ? ${g})) then
+                    throw "gen-rules.typedRelationalProgram: aggregate group '${toString g}' has no tuples and is not a registered entity"
                   else
                     true
-                ) (builtins.seq _aggAttr aggSpec.groups);
+                ) (builtins.seq (_groupsOk && _cmpOk) _aggRec.groups);
               in
               builtins.seq _checkGroupIds (
                 program.aggregate (
@@ -731,26 +1422,66 @@ let
                   }
                 )
               );
+
+          # B12: Validate `atom rel ids` against declared relations, arity, and registered entities.
+          checkedAtom =
+            rel: ids:
+            let
+              rk = relTagKey rel;
+            in
+            if !(allSigs ? ${rk}) then
+              throw "gen-rules.typedRelationalProgram.atom: undeclared relation ${toJSON rel}"
+            else
+              let
+                sig = allSigs.${rk};
+              in
+              if !isList ids || length ids != length sig then
+                throw "gen-rules.typedRelationalProgram.atom: relation ${toJSON rel} expects ${toString (length sig)} argument(s), got ${toString (length ids)}"
+              else if
+                !all (
+                  i:
+                  let
+                    id = elemAt ids i;
+                    regName = elemAt sig i;
+                  in
+                  isString id && (byRegId.${regName} ? ${id})
+                ) (genList (i: i) (length sig))
+              then
+                throw "gen-rules.typedRelationalProgram.atom: relation ${toJSON rel} tuple ${toJSON ids} contains an unregistered entity"
+              else
+                solved.atom rel ids;
         in
-        builtins.seq _checkRegs {
+        {
           inherit (solved)
             program
             model
             declarations
             declaredCandidates
-            atom
+            domains
+            signatures
+            interpretation
             ;
+          atom = checkedAtom;
           aggregate = aggResult;
-          solved = solved;
+          inherit solved;
           _typedMeta = {
-            derivedRels = priorDerivedRels // relations;
-            factKeys =
-              priorFactKeys
+            inherit passIndex;
+            derivedRels =
+              priorDerivedRels
+              // factSigByKey
+              // listToAttrs (
+                map (name: {
+                  name = relTagKey name;
+                  value = relations.${name};
+                }) (attrNames relations)
+              );
+            inputTuples =
+              priorInputTuples
               // listToAttrs (
                 map (f: {
                   name = relTagKey f.relation;
-                  value = true;
-                }) allCurrentFacts
+                  value = f.tuples;
+                }) inputFacts
               );
           };
         }
