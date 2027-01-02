@@ -566,6 +566,151 @@ in
       };
     };
 
+    # THE PLAIN TWIN IS THE MEASURE. A wrong content that `imports` brings beside settings is told or not as the
+    # same content is in one plain set, in the same place and under each gate. Each of these is silent somewhere
+    # today by gen-aspects' own law (ADR-0025, the residue of the open mode) or in an open row of it. A cure of the
+    # plain form that forgets this road turns the pair apart.
+    test-a-wrong-content-that-is-brought-is-told-as-its-plain-twin = {
+      expr =
+        let
+          gates = {
+            open = { };
+            closed.closedKeys = true;
+            recursive = {
+              closedKeys = true;
+              recursiveClosed = true;
+            };
+          };
+          contents = {
+            datum.foo = 3;
+            list.foo = [ "W" ];
+            misspeltKey.descriptionn = "W";
+            misspeltModuleKey.importss = [ file ];
+            nestedByUse.configg.nixos.marks = [ "W" ];
+            dead.nixoss = { };
+            nothing.nixoss.boot = null;
+            guardAtTypo.nixoss = guardOf "W";
+            inElement.includes = [ { foo = 3; } ];
+            inFunctionOfList.includes = [ (returning { foo = 3; }) ];
+            inGuardOfList.includes = [ (genAspects.guard always { foo = [ "W" ]; }) ];
+            metaData.meta.foo = { thimble, ... }: "W";
+            # controls: refused with no gate, and right under each
+            orphanLeaf.nixoss.marks = [ "W" ];
+            right.description = "d";
+          };
+          places = {
+            alone = d: [ { config.aspects.main = d; } ];
+            beside = d: [
+              { config.aspects.main = plain; }
+              { config.aspects.main = d; }
+            ];
+            element = d: [
+              {
+                config.aspects.main = plain // {
+                  includes = [ d ];
+                };
+              }
+            ];
+            nested = d: [
+              {
+                config.aspects.main = plain // {
+                  sub = d;
+                };
+              }
+            ];
+          };
+          # every name of the aspect and of what it lists or nests, and its class
+          all =
+            v:
+            if !(builtins.isAttrs v) || m.isGuard v then
+              v
+            else
+              builtins.mapAttrs (
+                k: x:
+                if k == "includes" then
+                  map all x
+                else if k == "nixos" then
+                  marksOf [ (genAspects.classModuleAt "a cell" x) ]
+                else if builtins.isAttrs x then
+                  all x
+                else
+                  x
+              ) (removeAttrs v unread);
+          unread = [
+            "lambdas"
+            "meta"
+            "key"
+            "id_hash"
+            "name"
+            "__functor"
+            "_module"
+          ];
+          told =
+            gate: modules:
+            (builtins.tryEval (
+              builtins.deepSeq (all (m.framework { inherit gate modules; }).r.config.aspects.main) null
+            )).success;
+          pair = gate: place: w: {
+            brought = told gate (place (returning ({ imports = [ w ]; } // B)));
+            twin = told gate (place (B // w));
+          };
+          read = builtins.mapAttrs (
+            name: gate:
+            builtins.mapAttrs (_: place: builtins.mapAttrs (_: pair gate place) contents) (
+              # under `recursiveClosed` any module function at a nested name is refused, a right one without this road too
+              if name == "recursive" then removeAttrs places [ "nested" ] else places
+            )
+          ) gates;
+        in
+        {
+          apart = lib.concatLists (
+            lib.mapAttrsToList (
+              gate: ps:
+              lib.concatLists (
+                lib.mapAttrsToList (
+                  place: ws:
+                  map (w: "${gate} ${place} ${w}") (
+                    builtins.attrNames (lib.filterAttrs (_: x: x.brought != x.twin) ws)
+                  )
+                ) ps
+              )
+            ) read
+          );
+          controls = builtins.mapAttrs (_: ps: { inherit (ps.beside) orphanLeaf right datum; }) read;
+        };
+      expected =
+        let
+          refused = {
+            brought = false;
+            twin = false;
+          };
+          served = {
+            brought = true;
+            twin = true;
+          };
+        in
+        {
+          apart = [ ];
+          controls = {
+            open = {
+              orphanLeaf = refused;
+              right = served;
+              datum = served;
+            };
+            closed = {
+              orphanLeaf = refused;
+              right = served;
+              datum = refused;
+            };
+            recursive = {
+              orphanLeaf = refused;
+              right = served;
+              datum = refused;
+            };
+          };
+        };
+    };
+
     # A file is known by the key that it names, as in the module system: the first of one key stands.
     test-a-file-is-known-by-its-own-key =
       let
