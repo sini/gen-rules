@@ -667,7 +667,7 @@ let
             builtins.seq (if byHand == [ ] then null else admitted byHand) { ${W.mountKey} = admitted table; };
         };
         default.${W.mountKey} = { };
-        description = "registered lambdas: registration identifier -> { id; fn; codomain; }";
+        description = "the loader's own table of an aspect's lambdas, one step below this option: `${W.mountKey}` -> registration identifier -> { id; fn; codomain; }. Read the root table with `registrations`, never this.";
       };
     };
 
