@@ -247,7 +247,7 @@ let
         else
           throw "gen-rules.defunctionalize: `cnf.aspectModules` holds ${toString (length mounts)} `lambdasMount` entries (${builtins.concatStringsSep ", " mounts}): a framework mounts gen-rules' registration table once.";
       moduleFnAt =
-        k: retainsLifts: pos: f:
+        k: unread: retainsLifts: pos: f:
         { config, ... }:
         {
           imports = [
@@ -259,6 +259,8 @@ let
                   base = pos;
                   # the applied result is the aspect NODE itself
                   entry = "configAt";
+                  # as what it stands in
+                  inherit unread;
                   # the aspect a module function was written at keeps its mount's statement
                   aspectPaths = [
                     {
@@ -293,7 +295,7 @@ let
               # submodule reads an attrset definition (a functor) as shorthand config, as nixpkgs'
               # submodule does, so the functor is handed over inside a lambda module, gen-aspects'
               # own `_: d.value` idiom.
-              moduleFn = pos: f: moduleFnAt k false pos f;
+              moduleFn = pos: f: moduleFnAt k false false pos f;
             }
         );
       # The root reaches every aspect's table through the aspect collection it lives in: one entry per
@@ -405,14 +407,17 @@ let
                   pre: v:
                   enter (W.walk (
                     if !(e.retainsLifts or false) then
-                      guardMode k
+                      if at.unread or false && mount != null then
+                        guardMode k // { moduleFn = moduleFnAt k true false; }
+                      else
+                        guardMode k
                     else if mount == null then
                       guardMode k // { retainsLifts = true; }
                     else
                       guardMode k
                       // {
                         retainsLifts = true;
-                        moduleFn = pos: f: moduleFnAt k true pos f;
+                        moduleFn = pos: f: moduleFnAt k (at.unread or false) true pos f;
                       }
                   )) (at.base ++ pre ++ e.path) v
                 )
@@ -562,8 +567,7 @@ let
           let
             k' = m.key or k;
             parts = partsOf "${whereOf k} at ${toJSON at.base}" m;
-            # what only this form serves: a closure at a class key, or an override round all of it, would be ranked
-            # there against other definitions than its own, with no word, and is refused (`configAt`)
+            # a function of the coordinates there, or an override round all of it, is refused (`configAt`)
             own = if parts.joined then at // { unread = true; } else at;
             below = if parts.joined || m ? require then at // { unread = true; } else at;
           in

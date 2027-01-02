@@ -970,7 +970,7 @@ in
       expectedError.msg = "option `main\\.includes' has definitions `listOf' cannot consume \\(s1:0 at \\[\"aspects\",\"main\"\\], where an override \\(`mkForce`, `mkDefault`, `mkOverride`\\) stands round a whole configuration; write the priority at each key\\)";
     };
 
-    test-a-closure-beside-the-keys-of-a-module-is-refused-by-name = {
+    test-a-function-of-the-coordinates-beside-the-keys-of-a-module-is-refused-by-name = {
       expr =
         builtins.deepSeq
           (s1Main [
@@ -983,7 +983,7 @@ in
             )
           ]).includes
           null;
-      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\"]: a closure over coordinates at class key `nixos`, in a result where `imports`, `require` or another key of a module stands beside settings; write it as a definition of its own, a function of the coordinates outside any module function: `{ host, ... }: { nixos = …; }`";
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\",\"nixos\"]: a function of the coordinates, in a result where `imports`, `require` or another key of a module stands beside settings; write what it returns as a definition of its own, outside any module function: `{ host, ... }: { … }`";
     };
 
     # An override round a set that names modules, which would be lost under it.
