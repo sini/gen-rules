@@ -622,29 +622,27 @@ let
           aspectAt pos v
         else
           let
-            # Settings beside the keys of a module, or brought by them. A function lifted from a class key there would stand
-            # beside a definition that forces the class, with no word, so it is refused wherever the list is read.
+            # Settings beside the keys of a module, or brought by them. A function of the coordinates is refused there,
+            # wherever it stands: one lifted from a class key would stand beside a definition that forces the class,
+            # and what the body of any other says can't be judged before it fires.
             broughtAt =
               pos: v:
               let
                 w = aspectAt pos v;
-                lifting = filter (k: (classAt (pos ++ [ k ]) v.${k}).lifts != [ ]) (classesOf v);
               in
-              if
-                !(isAttrs v) || v ? __functor || v ? __bodyTerm || aspects.isGuardLeaf v || classesOf v == [ ]
-              then
+              if !(isAttrs v) || v ? __functor || v ? __bodyTerm || aspects.isGuardLeaf v then
                 w
               else
                 w
                 // {
-                  value = w.value // {
-                    includes =
-                      if lifting != [ ] then
-                        throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a closure over coordinates at class key `${head lifting}`, in a result where `imports`, `require` or another key of a module stands beside settings; write it as a definition of its own, a function of the coordinates outside any module function: `{ host, ... }: { ${head lifting} = …; }`"
-                      else
-                        w.value.includes;
-                  };
+                  value = merge.mkMerge [
+                    w.value
+                    (merge.mkIf (w.found != [ ] && refusedFunction (head w.found).pos) { includes = [ ]; })
+                  ];
                 };
+            refusedFunction =
+              pos:
+              throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: a function of the coordinates, in a result where `imports`, `require` or another key of a module stands beside settings; write what it returns as a definition of its own, outside any module function: `{ host, ... }: { … }`";
             classesOf =
               v:
               filter (k: category k == "class") (
@@ -692,7 +690,7 @@ let
                   # the keys of a module that hold something, which as settings would be lost
                   named = filter (k: v ? ${k} && v.${k} != [ ] && v.${k} != { }) heldByModules;
                 in
-                if at.unread or false && (classes != [ ] || v ? includes) then
+                if at.unread or false && (classes != [ ] || v ? includes || (aspectAt pos v).found != [ ]) then
                   throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a whole configuration (${quoted (attrNames v)}), in a result where `imports`, `require` or another key of a module stands beside settings; write the priority at each key: `{ <key> = mkForce …; }`"
                 else if named != [ ] && all (k: (classAt (pos ++ [ k ]) v.${k}).lifts == [ ]) classes then
                   throw "gen-rules.defunctionalize: ${mode.where or ""} at ${builtins.toJSON pos}: an override (`mkForce`, `mkDefault`, `mkOverride`) stands round a set with `${head named}`, which is a key of a module and no setting; write ${

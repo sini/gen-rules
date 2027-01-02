@@ -160,16 +160,6 @@ let
         marks = [ "class-${thimble}" ];
       };
   };
-  closures = result: {
-    alone = through [ (returning result) ];
-    beside = through [
-      plain
-      (returning result)
-    ];
-    registered = builtins.length (
-      m.registered (frameworkOf true [ (returning result) ]).r.config.lambdas
-    );
-  };
 in
 {
   flake.tests.module-function-result = {
@@ -540,51 +530,6 @@ in
         };
     };
 
-    # OPEN, and named here as it is today: the body of a context function that a module function lists is not judged
-    # beside a guard, by whatever road it came. Written plain beside the guard it is refused where it is delivered.
-    test-a-wrong-body-of-a-listed-function-beside-a-guard-is-silent = {
-      expr =
-        let
-          beside =
-            r:
-            through [
-              (guardOf "g")
-              (returning r)
-            ];
-          wrong = {
-            class = {
-              includes = [ ({ thimble, ... }: { nixoss.marks = [ "W" ]; }) ];
-            };
-            leaf = {
-              includes = [ ({ thimble, ... }: { marks = [ "W" ]; }) ];
-            };
-          };
-        in
-        builtins.mapAttrs (_: w: {
-          result = beside (B // w);
-          imports = beside ({ imports = [ w ]; } // B);
-          importedFunction = beside ({ imports = [ (returning w) ]; } // B);
-          require = beside ({ require = [ w ]; } // B);
-        }) wrong;
-      expected =
-        let
-          silent = [
-            "B"
-            "g"
-          ];
-          each = {
-            result = silent;
-            imports = silent;
-            importedFunction = silent;
-            require = silent;
-          };
-        in
-        {
-          class = each;
-          leaf = each;
-        };
-    };
-
     # A path is refused beside a guard as alone, so no closure in the file passes the loader by; the remedy
     # that the refusal names serves the file, its closures under their own conditions.
     test-a-path-beside-a-guard-is-refused-and-its-remedy-serves = {
@@ -702,101 +647,128 @@ in
       };
     };
 
-    # Beside a definition that forces the class, a closure at a class key would stand with no word. Without the keys
-    # of a module, or without settings, it is served as it was.
-    test-a-closure-at-a-class-key-beside-the-keys-of-a-module-is-refused = {
-      expr = builtins.mapAttrs (_: r: through [ (returning r) ]) {
-        imported = {
-          imports = [ atClass ];
-        }
-        // B;
-        required = {
-          require = [ atClass ];
+    # A function of the coordinates is refused beside the keys of a module, wherever it stands: a closure at a class
+    # key would stand beside a definition that forces the class, and what another says in its body can't be judged
+    # before it fires. Without those keys it is served as it was, and so is the remedy.
+    test-a-function-of-the-coordinates-beside-the-keys-of-a-module-is-refused = {
+      expr =
+        let
+          each = builtins.mapAttrs (
+            _: r: {
+              alone = through [ (returning r) ];
+              guard = through [
+                (guardOf "g")
+                (returning r)
+              ];
+            }
+          );
+          wrong = {
+            includes = [ ({ thimble, ... }: { nixoss.marks = [ "W" ]; }) ];
+          };
+        in
+        {
+          refused = each {
+            imported = {
+              imports = [ inList ];
+            }
+            // B;
+            wrongBody = {
+              imports = [ wrong ];
+            }
+            // B;
+            atClass = {
+              imports = [ atClass ];
+            }
+            // B;
+            file = {
+              imports = [ ./_fixtures/module-function-result/closure.nix ];
+            }
+            // B;
+            required = {
+              require = [ inList ];
+            };
+            returned = {
+              imports = [ (returning inList) ];
+            }
+            // B;
+            nested = {
+              imports = [ { sub = inList; } ];
+            }
+            // B;
+            inFunction = {
+              imports = [ { includes = [ (returning inList) ]; } ];
+            }
+            // B;
+            own = {
+              imports = [ C ];
+            }
+            // B
+            // inList;
+            key = {
+              key = "k";
+            }
+            // atClass;
+            meta = {
+              meta.x = 1;
+            }
+            // inList;
+          };
+          served = builtins.mapAttrs (_: r: through [ (returning r) ]) {
+            importedAlone = {
+              imports = [
+                B
+                inList
+              ];
+            };
+            besideConfig = {
+              imports = [ C ];
+              config = atClass;
+            };
+          };
+          remedy = through [
+            (returning ({ imports = [ C ]; } // B))
+            ({ thimble, ... }: marks "own-${thimble}")
+          ];
         };
-        nested = {
-          imports = [ (returning { imports = [ atClass ]; }) ];
-        }
-        // B;
-        own = {
-          imports = [ C ];
-        }
-        // atClass;
-        key = {
-          key = "k";
-        }
-        // atClass;
-        meta = {
-          meta.x = 1;
-        }
-        // atClass;
-        importedAlone = {
-          imports = [ atClass ];
-        };
-        besideConfig = {
-          imports = [ C ];
-          config = atClass;
-        };
-      };
       expected = {
-        imported = "REFUSED";
-        required = "REFUSED";
-        nested = "REFUSED";
-        own = "REFUSED";
-        key = "REFUSED";
-        meta = "REFUSED";
-        importedAlone = [ "class-x" ];
-        besideConfig = [
+        refused = builtins.listToAttrs (
+          map
+            (name: {
+              inherit name;
+              value = {
+                alone = "REFUSED";
+                guard = "REFUSED";
+              };
+            })
+            [
+              "imported"
+              "wrongBody"
+              "atClass"
+              "file"
+              "required"
+              "returned"
+              "nested"
+              "inFunction"
+              "own"
+              "key"
+              "meta"
+            ]
+        );
+        served = {
+          importedAlone = [
+            "B"
+            "list-x"
+          ];
+          besideConfig = [
+            "C"
+            "class-x"
+          ];
+        };
+        remedy = [
+          "B"
           "C"
-          "class-x"
+          "own-x"
         ];
-      };
-    };
-
-    test-a-closure-in-what-is-brought-is-registered = {
-      expr = {
-        required = closures ({ require = [ inList ]; } // B);
-        file = closures ({ require = [ ./_fixtures/module-function-result/closure.nix ]; } // B);
-        function = closures ({ require = [ (returning ({ imports = [ inList ]; } // B)) ]; } // C);
-      };
-      expected = {
-        required = {
-          alone = [
-            "B"
-            "list-x"
-          ];
-          beside = [
-            "B"
-            "list-x"
-            "p"
-          ];
-          registered = 1;
-        };
-        file = {
-          alone = [
-            "B"
-            "file-x"
-          ];
-          beside = [
-            "B"
-            "file-x"
-            "p"
-          ];
-          registered = 1;
-        };
-        function = {
-          alone = [
-            "B"
-            "C"
-            "list-x"
-          ];
-          beside = [
-            "B"
-            "C"
-            "list-x"
-            "p"
-          ];
-          registered = 1;
-        };
       };
     };
 

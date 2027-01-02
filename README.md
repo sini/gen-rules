@@ -99,8 +99,9 @@ settings, and `mkIf` and `mkMerge` may stand round all of it. These results are 
   priority at each key. So is one round a set with `imports`, `require`, `options`, `disabledModules` or `config`.
 - `mkBefore`, `mkAfter` or `mkOrder` round a whole configuration, or round a guard, a function or another
   value, which orders no list.
-- A closure at a class key, in a result where a key of a module stands beside settings or that `require`
-  brings. Write it as a definition of its own, `{ host, ... }: { nixos = …; }`.
+- A function of the coordinates, at a class key, in `includes` or at a nested name, in a result where a key of a
+  module stands beside settings or that `require` brings. Write what it returns as a definition of its own,
+  `{ host, ... }: { … }`.
 - A function, a path, or another value that is no attribute set. For a file, return
   `{ imports = [ ./file.nix ]; }`. The path is a change: before, the loader imported such a file, which
   neither gen-merge alone nor nixpkgs does.
