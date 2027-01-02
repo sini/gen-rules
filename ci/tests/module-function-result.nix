@@ -297,6 +297,18 @@ in
         };
         path = readings file;
         list = readings [ B ];
+        importsNoList = builtins.mapAttrs (_: r: through [ (returning r) ]) {
+          alone = {
+            imports = B;
+          };
+          structured = {
+            imports = null;
+            config = B;
+          };
+          required = {
+            require = [ { imports = B; } ];
+          };
+        };
         requireNull = through [ (returning ({ require = null; } // B)) ];
         requireNullBesideFunction = through [
           (returning plain)
@@ -317,6 +329,11 @@ in
         };
         path = refused;
         list = refused;
+        importsNoList = {
+          alone = "REFUSED";
+          structured = "REFUSED";
+          required = "REFUSED";
+        };
         requireNull = "REFUSED";
         requireNullBesideFunction = "REFUSED";
         requireBesideConfig = refused;
@@ -489,6 +506,85 @@ in
               "g"
             ];
           };
+        };
+    };
+
+    # OPEN, and named here as it is today: a closure under a default is ranked among the lists, so a list of another
+    # definition takes it with no word; right would be the closure and the list. A forced configuration of another
+    # class beside it is served, as the same priority written at the key is, and so gives no sign of it.
+    test-a-closure-lost-to-a-list-beside-an-overridden-configuration = {
+      expr =
+        let
+          beside =
+            first:
+            served (
+              m.framework {
+                classes.home.category = "class";
+                modules = map (d: { config.aspects.main = d; }) [
+                  first
+                  (returning (mkDefault atClass))
+                  { includes = [ (marks "i") ]; }
+                ];
+              }
+            );
+          home.marks = [ "h" ];
+        in
+        {
+          whole = beside (
+            returning (mkForce {
+              inherit home;
+            })
+          );
+          byHand = beside { home = mkForce home; };
+        };
+      expected = {
+        whole = [ "i" ];
+        byHand = [ "i" ];
+      };
+    };
+
+    # OPEN, and named here as it is today: the body of a context function that a module function lists is not judged
+    # beside a guard, by whatever road it came. Written plain beside the guard it is refused where it is delivered.
+    test-a-wrong-body-of-a-listed-function-beside-a-guard-is-silent = {
+      expr =
+        let
+          beside =
+            r:
+            through [
+              (guardOf "g")
+              (returning r)
+            ];
+          wrong = {
+            class = {
+              includes = [ ({ thimble, ... }: { nixoss.marks = [ "W" ]; }) ];
+            };
+            leaf = {
+              includes = [ ({ thimble, ... }: { marks = [ "W" ]; }) ];
+            };
+          };
+        in
+        builtins.mapAttrs (_: w: {
+          result = beside (B // w);
+          imports = beside ({ imports = [ w ]; } // B);
+          importedFunction = beside ({ imports = [ (returning w) ]; } // B);
+          require = beside ({ require = [ w ]; } // B);
+        }) wrong;
+      expected =
+        let
+          silent = [
+            "B"
+            "g"
+          ];
+          each = {
+            result = silent;
+            imports = silent;
+            importedFunction = silent;
+            require = silent;
+          };
+        in
+        {
+          class = each;
+          leaf = each;
         };
     };
 

@@ -36,11 +36,13 @@ let
       extra ? [ ],
       # without the loader, for what the module system itself makes of a module
       loaded ? true,
+      # classes beside `nixos`
+      classes ? { },
     }:
     let
       cnf0 = {
         nodeKinds = if closed then D else null;
-        inherit keySemantics;
+        keySemantics = keySemantics // classes;
         inherit (w) moduleArgs;
         aspectModules = [ (R.lambdasMount "lambdas") ] ++ extra;
       };

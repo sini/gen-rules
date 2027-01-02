@@ -993,6 +993,22 @@ in
     };
 
     # Beside a guard too, which another function returned: there gen-merge alone ends the evaluation.
+    test-an-imports-that-is-no-list-in-a-required-module-is-refused-by-name = {
+      expr =
+        builtins.deepSeq
+          (s1Main [
+            (
+              { config, ... }:
+              {
+                require = [ { imports = { }; } ];
+                nixos.marker = "B";
+              }
+            )
+          ]).nixos
+          null;
+      expectedError.msg = exactly "gen-rules.defunctionalize: s1:0\#imports.0 at [\"aspects\",\"main\"]: `imports` is a set, and names a list of modules; write `imports = [ … ]`";
+    };
+
     test-a-require-that-is-no-list-is-refused-by-name = {
       expr =
         builtins.deepSeq

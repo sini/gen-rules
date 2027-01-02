@@ -102,12 +102,14 @@ results are refused by name (`ci/tests/module-function-result.nix`):
   neither gen-merge alone nor nixpkgs does.
 - An override round a set with `imports`, `require`, `options`, `disabledModules` or `config`. Write them beside
   it: `{ imports = [ … ]; config = mkForce { … }; }`.
-- A `require` that is no list.
+- A `require` or an `imports` that is no list.
 
 Open: where such a result holds a closure at a class key, in a module that it imports too, an override round
 a whole configuration ranks the closure among the lists of `includes` and not at its class key, so it may be
 refused, or stand or fall beside the wrong definition without a word; where the result imports a module
-function beside the override, it is refused as if that function held one.
+function beside the override, it is refused as if that function held one. An override round a whole
+configuration without a closure is served whatever another definition of the aspect says, and so gives no sign of
+a closure that another one loses.
 
 **The door** returns `{ right = { output; scope; }; }` or a refusal value
 `{ left = { code; witness; }; }`. It never throws. These are the refusal codes:
