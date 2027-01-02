@@ -49,7 +49,9 @@ let
     moduleStaticForce = both [ "Q" ];
     moduleStaticWeak = both [ "C-b" ];
   };
-  current = parent // {
+  # Every definition keeps its place: each row reads as it does with a plain value in the module
+  # function's stead.
+  required = {
     moduleSame = both [
       "Q"
       "C-b"
@@ -58,14 +60,6 @@ let
       "Q"
       "C-b"
     ];
-    moduleMulti = both [
-      "Q"
-      "D-b"
-    ];
-  };
-  # Placement across module definitions is still owed. Make the exact outstanding
-  # answers explicit so a different partial answer cannot pass.
-  required = current // {
     moduleMulti = both [
       "Q"
       "D-b"
@@ -116,23 +110,14 @@ let
 in
 {
   flake.tests.retention = {
-    # The independent b survives. Placement of a across definitions is still missing,
-    # as both static controls demonstrate.
+    # A module function's class content is placed beside every other definition's.
     test-module-selection = {
       expr = observed;
-      expected = if genMerge ? liftedMerge then current else parent;
+      expected = if genMerge ? liftedMerge then required else parent;
     };
     test-placement-still-owed = {
       expr = builtins.filter (n: observed.${n} != required.${n}) (builtins.attrNames required);
-      expected =
-        if genMerge ? liftedMerge then
-          [
-            "moduleMulti"
-            "moduleStaticForce"
-            "moduleStaticWeak"
-          ]
-        else
-          builtins.attrNames required;
+      expected = if genMerge ? liftedMerge then [ ] else builtins.attrNames required;
     };
     test-mixed = {
       expr = map read [
