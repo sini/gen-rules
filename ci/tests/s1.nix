@@ -374,9 +374,8 @@ in
           in
           {
             fired = if w.throws fired then "refused" else fired;
-            # a load-time pair conflicts in the root table; an in-result pair lives in two aspect
-            # tables, which the door unites on the closure's position (`duplicate-registration`), and
-            # the enumerator unites by the door's `==`, so it splits as the door does
+            # a load-time pair conflicts in the root table; an in-result pair conflicts in its one
+            # aspect's table, which the root table holds, so it reads the same
             root = !(w.throws r.config.lambdas);
             ids =
               if w.throws (m.registered r.config.lambdas) then
@@ -407,9 +406,7 @@ in
           in
           {
             loadTime = arm;
-            inResult = arm // {
-              root = true;
-            };
+            inResult = arm;
           };
       };
 
@@ -986,15 +983,14 @@ in
         };
       };
 
-    # gen-aspects coerces a module function written beside a second definition of its aspect into an
-    # element of that aspect's `includes` (T4, `../../lib/walk.nix` `tableAt`), so its closures register
-    # in the element's table while their sites read the aspect. The door finds them there, for a class
-    # key and a nested aspect alike, and doing so reads only the coerced aspect's own `includes`: a
+    # A module function written beside a second definition of its aspect is a definition of that aspect,
+    # so its closures register where they were written. The door finds them there, for a class
+    # key and a nested aspect alike, and doing so reads only that aspect's own `includes`: a
     # throwing condition on another aspect's include is not forced. Each fired output is read for what
     # the closure delivers (the lifted class module's `marker`, the nested closure's `description`),
     # and for its key set: the closure wrote no `includes`, so its output holds none, never a forged
     # `[ ]` that would outrank a lower-priority list written beside it (den-hoag-7z9yc (d)).
-    test-a-coerced-module-functions-closure-is-found-in-its-include-element =
+    test-a-module-functions-closure-is-found-beside-a-second-definition =
       let
         coord = { bobbin, pkgs, ... }: { marker = "delivered-${bobbin}"; };
         second = a: { aspects.${a}.description = "second"; };
@@ -1021,7 +1017,7 @@ in
           nested = fireIn [
             { aspects.main = { config, ... }: { sub.includes = [ inner ]; }; }
             (second "main")
-          ] "main" (a: guardsIn (builtins.head a.includes).sub);
+          ] "main" (a: guardsIn a.sub);
           otherCondition = fireIn [
             { aspects.side = { config, ... }: { nixos = coord; }; }
             (second "side")
