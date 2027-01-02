@@ -88,6 +88,7 @@ let
     in
     {
       inherit r door;
+      cnf = cnf0;
       fire =
         context: node:
         vocab.applyGuardWith {

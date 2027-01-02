@@ -274,10 +274,13 @@ let
             }
           ];
         };
+      # The options that hold no aspect, which the graph of gen-aspects passes over too. Built once for all the walks of
+      # a loaded module, and only where an aspect has a key that is no class and no data.
+      plain = aspects.plainOptions cnf;
       guardMode =
         k:
         {
-          inherit cnf declared;
+          inherit cnf declared plain;
           where = whereOf k;
           idOf = idOf k;
           node =

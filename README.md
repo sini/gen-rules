@@ -99,7 +99,8 @@ settings, and `mkIf` and `mkMerge` may stand round all of it. These results are 
   priority at each key. So is one round a set with `imports`, `require`, `options`, `disabledModules` or `config`.
 - `mkBefore`, `mkAfter` or `mkOrder` round a whole configuration, or round a guard, a function or another
   value, which orders no list.
-- A function of the coordinates, at a class key, in `includes` or at a nested name, in a result where a key of a
+- A function of the coordinates, at a class key, in `includes` or at a nested name (but not at an option whose type
+  holds no aspect), in a result where a key of a
   module stands beside settings or that `require` brings. Write what it returns as a definition of its own,
   `{ host, ... }: { … }`.
 - A function, a path, or another value that is no attribute set. For a file, return
@@ -221,6 +222,10 @@ abnormality defeats.
   it is not lowered. Where a closure's output holds one at an aspect position it is refused by name
   (`guard-codomain`); a package goes into a class's content, `meta` or a declared data key, and is handed
   on whole (`ci/tests/derivation.nix`).
+- **It does not search an option whose declared type holds no aspect**: a text, a number, a list and the others
+  of gen-aspects' `plainOptions`. What is written there is handed on as it stands, so a text that aborts is for
+  who reads it. A function there is refused by the option's type, where the option is read and not before, beside
+  `imports` in a module function's result too (`ci/tests/plain-options.nix`).
 - **It does not bound the search over other sets that hold themselves.** The smallest such program is
   `{ config, ... }: { x = let y = { again = y; }; in y; }` at an aspect position, which ends in Nix's
   `stack overflow`. The result of `lib.toDerivation` is one of them: it holds itself and has no `drvPath`.

@@ -303,7 +303,9 @@ let
       # A guard leaf is told by gen-aspects' published accessor, never by reading its marker key (R12 rule V).
       isCarrier = v: aspects.isGuardLeaf v && v ? fragments;
       isNode = v: isCarrier v || (isAttrs v && !(aspects.isGuardLeaf v) && v ? ${t});
-      nested = k: k != t && k != "includes" && aspects.keyCategory cnf k == null;
+      # An option whose declared type holds no aspect holds no view, and is not opened to see.
+      nested = k: k != t && k != "includes" && aspects.keyCategory cnf k == null && !(elem k plain);
+      plain = aspects.plainOptions cnf;
       nodeView = v: nodeViewOf (if isCarrier v then carrierAspect v else v);
       # The coerced fragments' position trees, united: an aspect with an empty table
       # at every position, `includes` concatenated, a nested key's trees united one level down.
@@ -511,7 +513,7 @@ let
     "disabledModules"
   ];
 
-  # mode = { cnf; declared; idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
+  # mode = { cnf; declared; plain ? [ ]; idOf = pos: pattern: id; node = condition: refTerm: pattern: value; }
   walk =
     mode:
     let
@@ -1084,6 +1086,7 @@ let
           addressed = mode.strict or false;
           carried = filter (k: k != "includes") aspects.structuralKeys ++ tableKeys;
           semantics = mode.cnf.keySemantics or { };
+          plain = mode.plain or [ ];
 
         in
         pos: v:
@@ -1133,6 +1136,9 @@ let
               ) c
             else if semantics ? ${k} && (!addressed || category k == "class") then
               classAt (pos ++ [ k ]) c
+            # An option whose declared type holds no aspect is for that type to judge, where it is read.
+            else if !addressed && elem k plain then
+              leaf c
             else if !addressed || category k == null then
               aspectAt (pos ++ [ k ]) c
             else
