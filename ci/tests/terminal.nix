@@ -870,8 +870,8 @@ in
             }
           );
         in
-        c.fire "x";
-      expected = [
+        map (d: removeAttrs d [ "__mint" ]) (c.fire "x");
+      expected = map (d: removeAttrs d [ "__mint" ]) [
         {
           ctor = "edge";
           target = "t-x";
@@ -882,22 +882,24 @@ in
     # C18's semantic half: a root declaring no slots fires the same output on a planned door holding
     # never-fired rows as on the door with no plan.
     test-terminal-slotless-root-unchanged-by-the-plan = {
-      expr = bothArms (
-        planned:
-        (mk (
-          edgeOnly
-          // {
-            inherit planned;
-            terminals = [ ];
-            at = [ "x" ];
-            extraRows = map (i: (mk edgeOnly).rowOf "inert-${toString i}") (builtins.genList (i: i) 8);
-          }
-        )).fire
-          "x"
+      expr = map (map (d: removeAttrs d [ "__mint" ])) (
+        bothArms (
+          planned:
+          (mk (
+            edgeOnly
+            // {
+              inherit planned;
+              terminals = [ ];
+              at = [ "x" ];
+              extraRows = map (i: (mk edgeOnly).rowOf "inert-${toString i}") (builtins.genList (i: i) 8);
+            }
+          )).fire
+            "x"
+        )
       );
       expected =
         let
-          out = [
+          out = map (d: removeAttrs d [ "__mint" ]) [
             {
               ctor = "edge";
               target = "t-x";
